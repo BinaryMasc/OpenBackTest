@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useChartStateStore } from '../../src/store/useChartStateStore';
 import { useBacktestStore } from '../../src/store/useBacktestStore';
+import { getProviderSymbolKey } from '../../src/lib/symbols';
 
 describe('useChartStateStore', () => {
   beforeEach(() => {
-    useChartStateStore.setState({ bySymbol: {}, indicators: {} });
+    useChartStateStore.setState({ bySymbol: {}, indicators: {}, drawings: {} });
     useBacktestStore.setState({
       symbol: '',
       charts: [{ id: 'chart-1', timeframe: '1m' }]
@@ -92,5 +93,40 @@ describe('useChartStateStore', () => {
     expect(useChartStateStore.getState().getTrades('BTCUSDT', 'live')).toEqual([
       { id: 'live-1', side: 'sell', price: 110, time: 1060 }
     ]);
+  });
+
+  it('keeps drawings per provider, symbol and chart, and drops empty entries', () => {
+    const line = {
+      id: 'line-1',
+      name: 'segment',
+      points: [{ timestamp: 60_000, value: 10 }, { timestamp: 120_000, value: 11 }],
+      styles: { line: { color: 'red' } },
+    };
+    const store = useChartStateStore.getState();
+    store.saveDrawings(getProviderSymbolKey('binance', 'btcusdt'), 'chart-1', [line]);
+    store.saveDrawings(getProviderSymbolKey('binance', 'BTCUSDT'), 'chart-2', [{ ...line, id: 'line-2' }]);
+
+    line.points[0].value = 99;
+    line.styles.line.color = 'blue';
+    expect(useChartStateStore.getState().getDrawings('BINANCE.BTCUSDT', 'chart-1')).toEqual([{
+      ...line,
+      points: [{ timestamp: 60_000, value: 10 }, { timestamp: 120_000, value: 11 }],
+      styles: { line: { color: 'red' } },
+    }]);
+    expect(useChartStateStore.getState().getDrawings('CSV.BTCUSDT', 'chart-1')).toEqual([]);
+    expect(useChartStateStore.getState().getDrawings('RITHMIC.BTCUSDT', 'chart-1')).toEqual([]);
+
+    store.saveDrawings('BINANCE.BTCUSDT', 'chart-1', []);
+    expect(useChartStateStore.getState().drawings).toEqual({
+      'BINANCE.BTCUSDT': { 'chart-2': [expect.objectContaining({ id: 'line-2' })] },
+    });
+    store.saveDrawings('BINANCE.BTCUSDT', 'chart-2', []);
+    expect(useChartStateStore.getState().drawings).toEqual({});
+  });
+
+  it('names provider-symbol keys like BINANCE.BTCUSDT and uses CSV without a provider', () => {
+    expect(getProviderSymbolKey('binance', ' btcusdt ')).toBe('BINANCE.BTCUSDT');
+    expect(getProviderSymbolKey('rithmic', 'ESU6.CME')).toBe('RITHMIC.ESU6.CME');
+    expect(getProviderSymbolKey(null, 'btcusdt')).toBe('CSV.BTCUSDT');
   });
 });

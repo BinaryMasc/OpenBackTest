@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import type { Chart, Overlay, Point, OverlayCreate } from 'klinecharts';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
+import type { Chart, Overlay, OverlayCreate, OverlayEvent, Point } from 'klinecharts';
 import { CANDLE_PANE_ID, DRAWING_GROUP_ID, INDICATOR_RANGE_GROUP_ID } from '../lib/chart/constants';
 import { hexToRgba } from '../lib/chart/utils';
 import {
@@ -34,6 +34,44 @@ export function useDrawingTools({
   const [activeTool, setActiveTool] = useState<string | null>(null);
   const selectedForDeleteRef = useRef<string | null>(null);
 
+  // The chart re-renders on every data tick, which hands this hook new
+  // callbacks. Reading the latest values from a ref keeps the handlers and the
+  // pencil listeners stable, so a long pencil stroke is not cut off mid-drag.
+  const latestRef = useRef({ overlayColor, overlayOpacity, onOverlayCreated, onOverlayChanged, onOverlaySelected });
+  useLayoutEffect(() => {
+    latestRef.current = { overlayColor, overlayOpacity, onOverlayCreated, onOverlayChanged, onOverlaySelected };
+  });
+
+  /**
+   * Selection, editing and move handlers shared by new, restored and redone
+   * drawings, so every drawing behaves and saves the same way.
+   */
+  const createDrawingHandlers = useCallback((): Pick<OverlayCreate,
+    'onSelected' | 'onDeselected' | 'onDoubleClick' | 'onPressedMoveEnd'> => ({
+    onSelected: (event: { overlay: Overlay }) => {
+      selectedForDeleteRef.current = event.overlay.id;
+      const chart = chartRef.current;
+      if (chart && event.overlay.name === 'trade') patchOverlayExtendData(chart, event.overlay, { selected: true });
+      return true;
+    },
+    onDeselected: (event: { overlay: Overlay }) => {
+      if (selectedForDeleteRef.current === event.overlay.id) {
+        selectedForDeleteRef.current = null;
+      }
+      const chart = chartRef.current;
+      if (chart && event.overlay.name === 'trade') patchOverlayExtendData(chart, event.overlay, { selected: false });
+      return true;
+    },
+    onDoubleClick: (event: { overlay: Overlay }) => {
+      latestRef.current.onOverlaySelected(event.overlay);
+      return true;
+    },
+    onPressedMoveEnd: (event: { overlay: Overlay }) => {
+      latestRef.current.onOverlayChanged?.(event.overlay);
+      return true;
+    },
+  }), [chartRef]);
+
   const handleToolClick = useCallback((toolName: string) => {
     const chart = chartRef.current;
     if (!chart) return;
@@ -50,6 +88,7 @@ export function useDrawingTools({
     const overlayId = `overlay_${Date.now()}`;
     const anchoredIndicator = getAnchoredIndicatorForRangeOverlay(toolName);
     const isAnchoredRange = anchoredIndicator !== null;
+    const handlers = createDrawingHandlers();
     const config: OverlayCreate = {
       name: toolName,
       id: overlayId,
@@ -71,29 +110,18 @@ export function useDrawingTools({
         setActiveTool(null);
         return true;
       },
-      onSelected: (event: { overlay: Overlay }) => {
-        selectedForDeleteRef.current = event.overlay.id;
+      ...handlers,
+      onSelected: (event: OverlayEvent) => {
+        handlers.onSelected?.(event);
         if (isAnchoredRange) onOverlaySelected(event.overlay);
-        if (event.overlay.name === 'trade') patchOverlayExtendData(chart, event.overlay, { selected: true });
         return true;
       },
-      onDeselected: (event: { overlay: Overlay }) => {
-        if (selectedForDeleteRef.current === event.overlay.id) {
-          selectedForDeleteRef.current = null;
-        }
-        if (event.overlay.name === 'trade') patchOverlayExtendData(chart, event.overlay, { selected: false });
-        return true;
-      },
-      onDoubleClick: (event: { overlay: Overlay }) => {
-        onOverlaySelected(event.overlay);
-        return true;
-      },
-      onPressedMoveEnd: (event: { overlay: Overlay }) => {
-        if (isAnchoredRange) {
+      onPressedMoveEnd: isAnchoredRange
+        ? (event: { overlay: Overlay }) => {
           commitAnchoredRangeMove(chart, event.overlay, overlay => onOverlayChanged?.(overlay));
+          return true;
         }
-        return true;
-      },
+        : handlers.onPressedMoveEnd,
     };
 
     if (toolName === 'trade') {
@@ -104,7 +132,7 @@ export function useDrawingTools({
     }
 
     chart.createOverlay(config);
-  }, [activeTool, chartRef, overlayColor, overlayOpacity, overlayFontSize, onOverlaySelected, onOverlayCreated, onOverlayChanged]);
+  }, [activeTool, chartRef, createDrawingHandlers, overlayColor, overlayOpacity, overlayFontSize, onOverlaySelected, onOverlayCreated, onOverlayChanged]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -116,82 +144,88 @@ export function useDrawingTools({
     let pencilOverlayId: string | null = null;
     let currentPoints: Partial<Point>[] = [];
 
-    const handleMouseDown = (e: MouseEvent) => {
-      chart.setScrollEnabled(false);
-      isDrawing = true;
+    const toPoint = (e: MouseEvent): Partial<Point> | undefined => {
       const rect = container.getBoundingClientRect();
       const converted = chart.convertFromPixel(
         [{ x: e.clientX - rect.left, y: e.clientY - rect.top }],
         { paneId: CANDLE_PANE_ID }
       );
-      const point = Array.isArray(converted) ? converted[0] : converted;
+      return Array.isArray(converted) ? converted[0] : converted;
+    };
+
+    // The pencil owns the pointer while it is active. KlineCharts listens on
+    // an element inside the container, so stopping the event during capture
+    // keeps it from selecting or dragging the overlays under the cursor.
+    // This matters when a scaled y-axis leaves other drawings under the pen.
+    const claim = (e: MouseEvent) => {
+      e.stopPropagation();
+      e.preventDefault();
+    };
+
+    const handleMouseDown = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      claim(e);
+      const point = toPoint(e);
       if (!point) return;
+      chart.setScrollEnabled(false);
+      isDrawing = true;
       currentPoints = [point];
-      const rgba = hexToRgba(overlayColor, overlayOpacity);
+      const { overlayColor: color, overlayOpacity: opacity } = latestRef.current;
+      const rgba = hexToRgba(color, opacity);
       pencilOverlayId = chart.createOverlay(
         {
           name: 'pencil',
           groupId: DRAWING_GROUP_ID,
           points: currentPoints,
           styles: { line: { color: rgba, size: 2 } },
-          onSelected: (event: { overlay: Overlay }) => {
-            selectedForDeleteRef.current = event.overlay.id;
-            return true;
-          },
-          onDeselected: (event: { overlay: Overlay }) => {
-            if (selectedForDeleteRef.current === event.overlay.id) {
-              selectedForDeleteRef.current = null;
-            }
-            return true;
-          },
-          onDoubleClick: (event: { overlay: Overlay }) => {
-            onOverlaySelected(event.overlay);
-            return true;
-          },
+          ...createDrawingHandlers(),
         },
         CANDLE_PANE_ID
       ) as string;
     };
 
     const handleMouseMove = (e: MouseEvent) => {
-      if (!isDrawing || !pencilOverlayId || !chart) return;
-      const rect = container.getBoundingClientRect();
-      const converted = chart.convertFromPixel(
-        [{ x: e.clientX - rect.left, y: e.clientY - rect.top }],
-        { paneId: CANDLE_PANE_ID }
-      );
-      const point = Array.isArray(converted) ? converted[0] : converted;
+      claim(e);
+      if (!isDrawing || !pencilOverlayId) return;
+      const point = toPoint(e);
       if (!point) return;
       currentPoints.push(point);
       chart.overrideOverlay({ id: pencilOverlayId, points: currentPoints });
     };
 
-    const handleMouseUp = () => {
-      if (!isDrawing || !chart || !pencilOverlayId) return;
-      const overlay = chart.getOverlayById(pencilOverlayId);
-      if (overlay) {
-        onOverlaySelected(overlay);
-        selectedForDeleteRef.current = overlay.id;
-        onOverlayCreated(overlay);
-      }
+    const finishStroke = () => {
+      if (!isDrawing) return;
+      const overlay = pencilOverlayId ? chart.getOverlayById(pencilOverlayId) : null;
       isDrawing = false;
       pencilOverlayId = null;
       currentPoints = [];
       chart.setScrollEnabled(true);
+      if (overlay) {
+        latestRef.current.onOverlaySelected(overlay);
+        selectedForDeleteRef.current = overlay.id;
+        latestRef.current.onOverlayCreated(overlay);
+      }
       setActiveTool(null);
     };
 
-    container.addEventListener('mousedown', handleMouseDown);
-    container.addEventListener('mousemove', handleMouseMove);
-    container.addEventListener('mouseup', handleMouseUp);
-    container.addEventListener('mouseleave', handleMouseUp);
-    return () => {
-      container.removeEventListener('mousedown', handleMouseDown);
-      container.removeEventListener('mousemove', handleMouseMove);
-      container.removeEventListener('mouseup', handleMouseUp);
-      container.removeEventListener('mouseleave', handleMouseUp);
+    const handleMouseUp = (e: MouseEvent) => {
+      if (isDrawing) claim(e);
+      finishStroke();
     };
-  }, [activeTool, overlayColor, overlayOpacity, chartRef, containerRef, onOverlayCreated, onOverlaySelected]);
 
-  return { activeTool, handleToolClick, selectedForDeleteRef, setActiveTool };
+    const capture = { capture: true };
+    container.addEventListener('mousedown', handleMouseDown, capture);
+    container.addEventListener('mousemove', handleMouseMove, capture);
+    container.addEventListener('mouseup', handleMouseUp, capture);
+    container.addEventListener('mouseleave', finishStroke);
+    return () => {
+      container.removeEventListener('mousedown', handleMouseDown, capture);
+      container.removeEventListener('mousemove', handleMouseMove, capture);
+      container.removeEventListener('mouseup', handleMouseUp, capture);
+      container.removeEventListener('mouseleave', finishStroke);
+      if (isDrawing) chart.setScrollEnabled(true);
+    };
+  }, [activeTool, chartRef, containerRef, createDrawingHandlers]);
+
+  return { activeTool, handleToolClick, selectedForDeleteRef, setActiveTool, createDrawingHandlers };
 }

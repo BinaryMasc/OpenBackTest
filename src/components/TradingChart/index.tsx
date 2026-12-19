@@ -1,8 +1,9 @@
-import { useMemo, useState, useCallback, useEffect, useRef } from 'react';
+import { useMemo, useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import type { Overlay } from 'klinecharts';
 import { useBacktestStore } from '../../store/useBacktestStore';
 import { useChart } from '../../hooks/useChart';
 import { useDrawingTools } from '../../hooks/useDrawingTools';
+import { useDrawingPersistence, type DrawingHandlers } from '../../hooks/useDrawingPersistence';
 import { useUndoRedo } from '../../hooks/useUndoRedo';
 import { getRangeOverlayId, useIndicators } from '../../hooks/useIndicators';
 import { DRAWING_GROUP_ID } from '../../lib/chart/constants';
@@ -36,7 +37,7 @@ import {
 } from '../../lib/chart/overlays';
 import { supportsIndicator } from '../../lib/chart/indicatorDefinition';
 import { getCustomIndicator } from '../../lib/chart/customIndicators';
-import { sameSymbol } from '../../lib/symbols';
+import { getProviderSymbolKey, sameSymbol } from '../../lib/symbols';
 import type { IndicatorInstance } from '../../types/indicatorTypes';
 
 interface TradingChartProps {
@@ -144,7 +145,7 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
     askForConfirmations
   });
 
-  const { undo, redo, recordAdd, recordRemove, canUndo, canRedo } = useUndoRedo();
+  const { undo, redo, recordAdd, recordRemove, clearHistory, canUndo, canRedo } = useUndoRedo();
 
   const handleOverlaySelected = useCallback((overlay: Overlay | null) => {
     setSelectedOverlay(overlay);
@@ -186,6 +187,22 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
   const [pendingRangeIndicator, setPendingRangeIndicator] = useState<AnchoredIndicatorName | null>(null);
   const { addIndicator, removeIndicator, instances: indicatorInstances } = indicators;
 
+  const drawingHandlersRef = useRef<(() => DrawingHandlers) | null>(null);
+  const handleDrawingsRestored = useCallback(() => {
+    clearHistory();
+    setSelectedOverlay(prev => (prev && !isAnchoredRangeOverlay(prev.name) ? null : prev));
+  }, [clearHistory]);
+  const { trackDrawing, saveDrawings } = useDrawingPersistence({
+    chartRef,
+    chartReady,
+    dataReady: series.count > 0,
+    chartId: id,
+    storageKey: symbol.trim() ? getProviderSymbolKey(chartSource, symbol) : null,
+    timeframe,
+    handlersRef: drawingHandlersRef,
+    onRestored: handleDrawingsRestored,
+  });
+
   /** Creates the anchored indicator that a range overlay drives, if any. */
   const attachAnchoredIndicator = useCallback((overlay: Overlay): boolean => {
     const anchoredIndicator = getAnchoredIndicatorForRangeOverlay(overlay.name);
@@ -206,19 +223,26 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
   }, [indicatorInstances, removeIndicator]);
 
   const handleOverlayCreated = useCallback((overlay: Overlay) => {
-    if (attachAnchoredIndicator(overlay)) setPendingRangeIndicator(null);
+    if (attachAnchoredIndicator(overlay)) {
+      setPendingRangeIndicator(null);
+    } else {
+      trackDrawing(overlay.id);
+      saveDrawings();
+    }
     recordAdd(overlay);
-  }, [attachAnchoredIndicator, recordAdd]);
+  }, [attachAnchoredIndicator, recordAdd, saveDrawings, trackDrawing]);
 
   const handleOverlayChanged = useCallback((overlay: Overlay) => {
     const anchoredIndicator = getAnchoredIndicatorForRangeOverlay(overlay.name);
     const range = getOverlayTimestampRange(overlay);
     if (anchoredIndicator && range) {
       indicators.updateAnchoredRange(overlay.id, range[0], range[1]);
+      return;
     }
-  }, [indicators]);
+    saveDrawings();
+  }, [indicators, saveDrawings]);
 
-  const { activeTool, handleToolClick, selectedForDeleteRef } = useDrawingTools({
+  const { activeTool, handleToolClick, selectedForDeleteRef, createDrawingHandlers } = useDrawingTools({
     chartRef,
     containerRef,
     overlayColor,
@@ -228,6 +252,10 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
     onOverlayChanged: handleOverlayChanged,
     onOverlaySelected: handleOverlaySelected,
   });
+  // Layout effects run before the persistence hook restores drawings.
+  useLayoutEffect(() => {
+    drawingHandlersRef.current = createDrawingHandlers;
+  }, [createDrawingHandlers]);
 
   const handleIndicatorSelect = useCallback((id: string) => {
     indicators.setEditingInstanceId(id);
@@ -259,13 +287,15 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
       return;
     }
     chartRef.current?.removeOverlay({ id: overlay.id });
-  }, [chartRef, indicatorInstances, removeIndicator]);
+    saveDrawings();
+  }, [chartRef, indicatorInstances, removeIndicator, saveDrawings]);
 
   const clearOverlays = useCallback(() => {
     chartRef.current?.removeOverlay({ groupId: DRAWING_GROUP_ID });
+    saveDrawings();
     setPendingRangeIndicator(null);
     setSelectedOverlay(null);
-  }, [chartRef]);
+  }, [chartRef, saveDrawings]);
 
   const handleOverlayRemove = useCallback(() => {
     const chart = chartRef.current;
@@ -278,19 +308,26 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
     setSelectedOverlay(null);
   }, [selectedOverlay, chartRef, recordRemove, removeOverlayAndLinkedIndicator]);
 
+  /** Re-adds an overlay that undo or redo recreated. */
+  const restoreOverlay = useCallback((overlay: Overlay) => {
+    if (!attachAnchoredIndicator(overlay)) trackDrawing(overlay.id);
+  }, [attachAnchoredIndicator, trackDrawing]);
+
   const handleUndo = useCallback(() => {
     undo(chartRef.current, overlayId => {
       setSelectedOverlay(prev => (prev?.id === overlayId ? null : prev));
       detachAnchoredIndicator(overlayId);
-    }, attachAnchoredIndicator);
-  }, [undo, chartRef, detachAnchoredIndicator, attachAnchoredIndicator]);
+    }, restoreOverlay);
+    saveDrawings();
+  }, [undo, chartRef, detachAnchoredIndicator, restoreOverlay, saveDrawings]);
 
   const handleRedo = useCallback(() => {
     redo(chartRef.current, overlay => {
       setSelectedOverlay(overlay);
-      attachAnchoredIndicator(overlay);
+      restoreOverlay(overlay);
     }, detachAnchoredIndicator);
-  }, [redo, chartRef, attachAnchoredIndicator, detachAnchoredIndicator]);
+    saveDrawings();
+  }, [redo, chartRef, restoreOverlay, detachAnchoredIndicator, saveDrawings]);
 
   const deleteSelectedOverlay = useCallback(() => {
     const chart = chartRef.current;
@@ -415,6 +452,7 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
               onFontSizeChange={setOverlayFontSize}
               onRemove={handleOverlayRemove}
               onClose={() => setSelectedOverlay(null)}
+              onChange={saveDrawings}
               chartRef={chartRef}
             />
           )}

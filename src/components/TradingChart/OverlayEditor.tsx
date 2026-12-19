@@ -13,6 +13,8 @@ interface OverlayEditorProps {
   onFontSizeChange: (size: number) => void;
   onRemove: () => void;
   onClose: () => void;
+  /** Called after the editor changes the drawing on the chart. */
+  onChange?: () => void;
   chartRef: React.RefObject<Chart | null>;
 }
 
@@ -30,6 +32,7 @@ export function OverlayEditor({
   onFontSizeChange,
   onRemove,
   onClose,
+  onChange,
   chartRef,
 }: OverlayEditorProps) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -92,6 +95,7 @@ export function OverlayEditor({
           ? { ...anchoredData, color }
           : textValue,
     });
+    onChange?.();
   };
 
   const updateTradeColor = (key: 'rewardColor' | 'riskColor', color: string) => {
@@ -101,6 +105,7 @@ export function OverlayEditor({
       id: overlay.id,
       extendData: { ...tradeData, rewardColor: key === 'rewardColor' ? color : rewardColor, riskColor: key === 'riskColor' ? color : riskColor },
     });
+    onChange?.();
   };
 
   return (
@@ -198,6 +203,7 @@ export function OverlayEditor({
                       text: { color: overlayColor, size: overlayFontSize },
                     },
                   });
+                  onChange?.();
                 }}
                 className="w-full px-2 py-1 bg-dark-700 border border-dark-600 rounded text-sm text-slate-200 focus:outline-none focus:border-primary-500"
               />

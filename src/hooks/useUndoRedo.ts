@@ -89,5 +89,12 @@ export function useUndoRedo() {
     updateFlags();
   }, [updateFlags]);
 
-  return { undo, redo, recordAdd, recordRemove, canUndo, canRedo };
+  /** Forgets every recorded action, e.g. when the chart shows other drawings. */
+  const clearHistory = useCallback(() => {
+    undoStack.current = [];
+    redoStack.current = [];
+    updateFlags();
+  }, [updateFlags]);
+
+  return { undo, redo, recordAdd, recordRemove, clearHistory, canUndo, canRedo };
 }

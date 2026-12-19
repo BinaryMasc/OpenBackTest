@@ -1,11 +1,12 @@
 import { useRef, useEffect, useState } from 'react';
 import { init, dispose, type Chart, TooltipShowRule, ActionType } from 'klinecharts';
-import type { Timeframe } from '../types';
+import { TIMEFRAME_SECONDS, type Timeframe } from '../types';
 import { visibleBars, type VisibleSeries } from '../utils/series';
 import { getSymbolKey } from '../lib/symbols';
 import { registerCustomOverlays } from '../lib/chart/overlays';
 import { CANDLE_PANE_ID } from '../lib/chart/constants';
 import { registerCustomIndicators } from '../lib/chart/customIndicators';
+import { registerFutureTimeAxis, unregisterFutureTimeAxis, X_AXIS_PANE_ID } from '../lib/chart/timeAxis';
 import { useChartStyleStore } from '../store/useChartStyleStore';
 import { useChartStateStore } from '../store/useChartStateStore';
 
@@ -43,6 +44,7 @@ export function useChart({ containerId, symbol = '', series, timeframe, preserve
     const chart = init(containerId);
     let handleDblClick: ((e: MouseEvent) => void) | null = null;
     let saveViewState: (() => void) | null = null;
+    let timeAxisName: string | null = null;
 
     if (chart) {
       chartRef.current = chart;
@@ -84,6 +86,13 @@ export function useChart({ containerId, symbol = '', series, timeframe, preserve
           },
         },
       });
+
+      // Label the empty right margin with the dates of the bars still to come.
+      timeAxisName = registerFutureTimeAxis(containerId, () => ({
+        chart: chartRef.current,
+        intervalMs: TIMEFRAME_SECONDS[timeframeRef.current] * 1000,
+      }));
+      chart.setPaneOptions({ id: X_AXIS_PANE_ID, axisOptions: { name: timeAxisName } });
 
       handleDblClick = (e: MouseEvent) => {
         if (!chartRef.current) return;
@@ -141,6 +150,7 @@ export function useChart({ containerId, symbol = '', series, timeframe, preserve
         chart.unsubscribeAction(ActionType.OnScroll, saveViewState);
         chart.unsubscribeAction(ActionType.OnVisibleRangeChange, saveViewState);
       }
+      if (timeAxisName) unregisterFutureTimeAxis(timeAxisName);
       dispose(containerId);
       chartRef.current = null;
       setIsReady(false);

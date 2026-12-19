@@ -13,3 +13,12 @@ export function sameSymbol(left: string, right: string): boolean {
 export function getSymbolKey(symbol: string): string {
   return symbol.trim().toUpperCase() || '__default__';
 }
+
+/**
+ * Storage key for state tied to one instrument from one data provider, such
+ * as "BINANCE.BTCUSDT". Charts without a connected provider use "CSV".
+ */
+export function getProviderSymbolKey(sourceId: string | null | undefined, symbol: string): string {
+  const provider = sourceId?.trim().toUpperCase() || 'CSV';
+  return `${provider}.${getSymbolKey(symbol)}`;
+}

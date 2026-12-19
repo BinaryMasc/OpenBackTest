@@ -29,6 +29,15 @@ For development commands, architecture, and testing conventions, see the [contri
 - Live broker data (Rithmic, Binance)
 - Live order execution.
 
+### Specialized indicators
+
+Connect Binance market data, choose a pair, and open **Indicators** at the latest candle. Each specialized indicator lists its feed and instrument requirements.
+
+- **Bitcoin Gamma Exposure & Max Pain** uses public Deribit BTC inverse options for the nearest expiry. On BTCUSDT it shows the three largest net gamma exposures per 1% move and the max-pain strike. Enable **Show gamma flip** in its properties to mark the nearest modeled net-gamma sign change within 20% of spot. The chart converts levels to USDT using Deribit BTC/USD and BTC/USDT index prices.
+- **Stop Liquidity** draws separate buy-stop and sell-stop levels on live Binance USDT charts for matching Hyperliquid coins. The **Minimum notional (USD millions)** setting defaults to $10M per side in each price bucket. Lower it to show smaller levels or set it to 0 to show all reported stops. Line width increases in $10M steps up to $60M, and the label shows the amount for that side. The chart uses the bucket midpoint converted to USDT. The legend shows the source snapshot time. Data by Blockmetric, covering the largest tracked Hyperliquid wallets. [Stop map documentation](https://blockmetric.io/docs/api/whales-stops).
+
+To add a specialized indicator, register a custom definition with a `compatibility` message and any applicable `sourceIds`, `symbols`, or `assetTypes`. For an API-backed level indicator, supply `compatibility.levelFeed` with a refresh interval and a cancellable loader returning prices and labels. The chart shares requests across visible instances and keeps live snapshots out of replay. See the [indicator definitions](src/lib/chart/indicators/liveLevels.ts).
+
 ### Data import format
 
 ```
@@ -69,4 +78,3 @@ npm run coverage   # Run tests with coverage report
 - [ ] Expert Advisors (Engine): Algorithmic trading and backtest engine integration.
 - [ ] Data and trading: Live trading Binance.
 - [ ] Data and trading: data feed and trading Bitget.
-- [ ] Chart: Advanced volume indicators (liquidity and large orders), where supported by the data feed.

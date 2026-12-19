@@ -6,6 +6,7 @@ import { DataSourceSection } from '../../src/components/controls/DataSourceSecti
 import { useBacktestStore } from '../../src/store/useBacktestStore';
 import { useChartStateStore } from '../../src/store/useChartStateStore';
 import { useMarketDataStore } from '../../src/store/useMarketDataStore';
+import { createChartTimeTicks } from '../../src/lib/chart/timeAxis';
 
 vi.mock('klinecharts', async () => {
   const actual = await vi.importActual<typeof import('klinecharts')>('klinecharts/dist/index.esm.js');
@@ -50,7 +51,7 @@ describe('Binance candle history', () => {
     act(() => useMarketDataStore.getState().disconnectSource());
     useMarketDataStore.setState({ binanceHistoryLimits: {} });
     useBacktestStore.setState(useBacktestStore.getInitialState());
-    useChartStateStore.setState({ bySymbol: {}, indicators: {} });
+    useChartStateStore.setState({ bySymbol: {}, indicators: {}, drawings: {} });
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -314,5 +315,53 @@ describe('Binance candle history', () => {
     await act(async () => finishSlowResponse(Response.json(days.slice(-100))));
     expect(chartData()).toHaveLength(700);
     expect(selector).toHaveValue('1000');
+  });
+
+  it('restores the drawings saved for the provider and symbol, keeps future points, and labels future dates', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (
+      url.includes('exchangeInfo') ? exchangeInfo('BTCUSDT') : Response.json(klines(12, 60_000))
+    )));
+    const futureTimestamp = 15 * 60_000;
+    useChartStateStore.getState().saveDrawings('BINANCE.BTCUSDT', 'chart-1', [{
+      id: 'saved-line',
+      name: 'segment',
+      points: [{ timestamp: 2 * 60_000, value: 10 }, { timestamp: futureTimestamp, value: 12 }],
+      styles: { line: { color: 'rgba(255, 0, 0, 1)' } },
+    }]);
+    useChartStateStore.getState().saveDrawings('CSV.BTCUSDT', 'chart-1', [{
+      id: 'csv-line', name: 'segment', points: [{ timestamp: 60_000, value: 9 }, { timestamp: 120_000, value: 9 }],
+    }]);
+
+    render(<ChartGrid />);
+    await act(() => useMarketDataStore.getState().connectDefaultSource());
+
+    const chart = getChart();
+    const restored = chart.getOverlayById('saved-line')!;
+    expect(restored.groupId).toBe('drawing_group');
+    expect(restored.styles).toMatchObject({ line: { color: 'rgba(255, 0, 0, 1)' } });
+    // 15 minutes is three bars after the last minute bar (index 11).
+    expect(restored.points).toEqual([
+      expect.objectContaining({ timestamp: 2 * 60_000, value: 10 }),
+      expect.objectContaining({ dataIndex: 14, value: 12 }),
+    ]);
+    expect(chart.getOverlayById('csv-line')).toBeFalsy();
+
+    // Moving the drawing saves it again with the extrapolated future time.
+    act(() => {
+      restored.onPressedMoveEnd?.({ overlay: restored } as never);
+    });
+    expect(useChartStateStore.getState().getDrawings('BINANCE.BTCUSDT', 'chart-1')).toEqual([
+      expect.objectContaining({
+        id: 'saved-line',
+        points: [{ timestamp: 2 * 60_000, value: 10 }, { timestamp: futureTimestamp, value: 12 }],
+      }),
+    ]);
+
+    chart.setOffsetRightDistance(400);
+    const ticks = createChartTimeTicks(chart, 60_000, chart.getSize('candle_pane')!.width)!;
+    const lastTimestamp = chartData().at(-1)!.timestamp;
+    expect(ticks.some(tick => Number(tick.value) <= lastTimestamp)).toBe(true);
+    expect(ticks.some(tick => Number(tick.value) > lastTimestamp)).toBe(true);
+    expect(ticks.every(tick => Number(tick.value) % 60_000 === 0)).toBe(true);
   });
 });

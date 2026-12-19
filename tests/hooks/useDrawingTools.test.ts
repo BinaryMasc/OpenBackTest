@@ -115,7 +115,20 @@ describe('useDrawingTools', () => {
     }));
   });
 
-  it('should bind mouse events for pencil tool', () => {
+  it('draws with the pencil without passing the stroke to the chart underneath', () => {
+    // A real container with an inner element standing in for KlineCharts' own
+    // event target, where a drag would otherwise move the overlay under the pen.
+    const container = document.createElement('div');
+    const chartSurface = document.createElement('div');
+    container.appendChild(chartSurface);
+    document.body.appendChild(container);
+    const chartMouseDown = vi.fn();
+    const chartMouseMove = vi.fn();
+    chartSurface.addEventListener('mousedown', chartMouseDown);
+    chartSurface.addEventListener('mousemove', chartMouseMove);
+    containerRef = { current: container };
+    mockChart.getOverlayById.mockReturnValue({ id: 'overlay-123', name: 'pencil' });
+
     const { result } = renderHook(() => useDrawingTools({
       chartRef,
       containerRef,
@@ -129,15 +142,108 @@ describe('useDrawingTools', () => {
     act(() => {
       result.current.handleToolClick('pencil');
     });
-
     expect(result.current.activeTool).toBe('pencil');
     // For pencil, it shouldn't call createOverlay immediately, only on mousedown
     expect(mockChart.createOverlay).not.toHaveBeenCalled();
 
-    // Verify listeners were added
-    expect(containerElement.addEventListener).toHaveBeenCalledWith('mousedown', expect.any(Function));
-    expect(containerElement.addEventListener).toHaveBeenCalledWith('mousemove', expect.any(Function));
-    expect(containerElement.addEventListener).toHaveBeenCalledWith('mouseup', expect.any(Function));
+    // A right click does not start a stroke and still reaches the chart.
+    chartSurface.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 2 }));
+    expect(mockChart.createOverlay).not.toHaveBeenCalled();
+    expect(chartMouseDown).toHaveBeenCalledTimes(1);
+    chartMouseDown.mockClear();
+
+    act(() => {
+      chartSurface.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: 10, clientY: 10 }));
+      chartSurface.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 20, clientY: 15 }));
+      chartSurface.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 20, clientY: 15 }));
+    });
+
+    expect(chartMouseDown).not.toHaveBeenCalled();
+    expect(chartMouseMove).not.toHaveBeenCalled();
+    expect(mockChart.setScrollEnabled).toHaveBeenNthCalledWith(1, false);
+    expect(mockChart.setScrollEnabled).toHaveBeenLastCalledWith(true);
+    expect(mockChart.createOverlay).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'pencil', onPressedMoveEnd: expect.any(Function) }),
+      'candle_pane',
+    );
+    expect(mockChart.overrideOverlay).toHaveBeenCalledWith({ id: 'overlay-123', points: expect.any(Array) });
+    expect(mockChart.overrideOverlay.mock.calls[0][0].points).toHaveLength(2);
+    expect(onOverlayCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 'overlay-123' }));
+    expect(result.current.activeTool).toBeNull();
+
+    // Once the pencil is put away the chart receives the mouse again.
+    chartSurface.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    expect(chartMouseDown).toHaveBeenCalledTimes(1);
+    container.remove();
+  });
+
+  it('keeps a long pencil stroke going while the chart re-renders with new callbacks', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    containerRef = { current: container };
+    mockChart.getOverlayById.mockReturnValue({ id: 'overlay-123', name: 'pencil' });
+    const props = (tick: number) => ({
+      chartRef,
+      containerRef,
+      overlayColor: '#ffffff',
+      overlayOpacity: 1,
+      overlayFontSize: 12,
+      // Live data re-renders the chart and recreates these on every tick.
+      onOverlayCreated: (overlay: unknown) => onOverlayCreated(overlay, tick),
+      onOverlayChanged: vi.fn(),
+      onOverlaySelected: (overlay: unknown) => onOverlaySelected(overlay, tick),
+    });
+    const { result, rerender } = renderHook(({ tick }) => useDrawingTools(props(tick)), { initialProps: { tick: 0 } });
+
+    act(() => result.current.handleToolClick('pencil'));
+    act(() => {
+      container.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: 0, clientY: 0 }));
+      container.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 5, clientY: 5 }));
+    });
+    for (let tick = 1; tick <= 5; tick++) {
+      rerender({ tick });
+      act(() => {
+        container.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 5 + tick, clientY: 5 }));
+      });
+    }
+
+    expect(result.current.activeTool).toBe('pencil');
+    expect(mockChart.setScrollEnabled).not.toHaveBeenCalledWith(true);
+    expect(mockChart.overrideOverlay.mock.calls.at(-1)[0].points).toHaveLength(7);
+
+    act(() => {
+      container.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    expect(mockChart.createOverlay).toHaveBeenCalledTimes(1);
+    // The finished stroke goes to the callbacks of the latest render.
+    expect(onOverlayCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 'overlay-123' }), 5);
+    expect(mockChart.setScrollEnabled).toHaveBeenLastCalledWith(true);
+    expect(result.current.activeTool).toBeNull();
+    container.remove();
+  });
+
+  it('reports moved drawings so they can be saved', () => {
+    const onOverlayChanged = vi.fn();
+    const { result } = renderHook(() => useDrawingTools({
+      chartRef,
+      containerRef,
+      overlayColor: '#ffffff',
+      overlayOpacity: 1,
+      overlayFontSize: 12,
+      onOverlayCreated,
+      onOverlayChanged,
+      onOverlaySelected,
+    }));
+
+    act(() => {
+      result.current.handleToolClick('segment');
+    });
+    const moved = { id: 'overlay-123', name: 'segment' };
+    mockChart.createOverlay.mock.calls[0][0].onPressedMoveEnd({ overlay: moved });
+    result.current.createDrawingHandlers().onPressedMoveEnd?.({ overlay: moved } as never);
+
+    expect(onOverlayChanged).toHaveBeenCalledTimes(2);
+    expect(onOverlayChanged).toHaveBeenCalledWith(moved);
   });
 
   it('should trigger onOverlaySelected when overlay is double clicked or draw ends', () => {

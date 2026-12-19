@@ -20,6 +20,23 @@ export interface StoredTradeArrow {
 
 export const EMPTY_STORED_TRADE_ARROWS: StoredTradeArrow[] = [];
 
+/** A drawing point. `timestamp` is in milliseconds and may lie after the last bar. */
+export interface StoredDrawingPoint {
+  timestamp: number;
+  value: number;
+}
+
+/** A user drawing, saved without its event handlers. */
+export interface StoredDrawing {
+  id: string;
+  name: string;
+  points: StoredDrawingPoint[];
+  styles?: unknown;
+  extendData?: unknown;
+}
+
+export const EMPTY_STORED_DRAWINGS: StoredDrawing[] = [];
+
 export interface SymbolChartState {
   charts: ChartConfig[];
   views: Record<string, ChartViewState>;
@@ -29,15 +46,19 @@ export interface SymbolChartState {
 interface ChartStateStore {
   bySymbol: Record<string, SymbolChartState>;
   indicators: Record<string, IndicatorInstance[]>;
+  /** Drawings by provider-symbol key (see getProviderSymbolKey), then chart id. */
+  drawings: Record<string, Record<string, StoredDrawing[]>>;
   getStateForSymbol: (symbol: string) => SymbolChartState | undefined;
   getIndicators: (chartId: string, symbol?: string) => IndicatorInstance[];
   getView: (symbol: string, chartId: string, timeframe: Timeframe) => ChartViewState | undefined;
   getTrades: (symbol: string, mode: StoredTradeMode) => StoredTradeArrow[];
+  getDrawings: (providerSymbolKey: string, chartId: string) => StoredDrawing[];
   saveCharts: (symbol: string, charts: ChartConfig[]) => void;
   saveIndicators: (chartId: string, indicators: IndicatorInstance[], symbol?: string) => void;
   saveView: (symbol: string, chartId: string, timeframe: Timeframe, view: ChartViewState) => void;
   saveTrades: (symbol: string, mode: StoredTradeMode, trades: StoredTradeArrow[]) => void;
   clearTrades: (symbol: string, mode: StoredTradeMode) => void;
+  saveDrawings: (providerSymbolKey: string, chartId: string, drawings: StoredDrawing[]) => void;
 }
 
 const memoryStorage = new Map<string, string>();
@@ -67,6 +88,15 @@ function createEmptySymbolState(): SymbolChartState {
   return { charts: [], views: {}, trades: { simulation: [], live: [] } };
 }
 
+function cloneDrawing(drawing: StoredDrawing): StoredDrawing {
+  return {
+    ...drawing,
+    points: drawing.points.map(point => ({ ...point })),
+    styles: drawing.styles === undefined ? undefined : structuredClone(drawing.styles),
+    extendData: drawing.extendData === undefined ? undefined : structuredClone(drawing.extendData),
+  };
+}
+
 function viewKey(chartId: string, timeframe: Timeframe): string {
   return `${chartId}:${timeframe}`;
 }
@@ -80,6 +110,7 @@ export const useChartStateStore = create<ChartStateStore>()(
     (set, get) => ({
       bySymbol: {},
       indicators: {},
+      drawings: {},
 
       getStateForSymbol: (symbol: string) => get().bySymbol[getSymbolKey(symbol)],
 
@@ -95,6 +126,9 @@ export const useChartStateStore = create<ChartStateStore>()(
 
       getTrades: (symbol: string, mode: StoredTradeMode) =>
         get().bySymbol[getSymbolKey(symbol)]?.trades?.[mode] ?? EMPTY_STORED_TRADE_ARROWS,
+
+      getDrawings: (providerSymbolKey: string, chartId: string) =>
+        get().drawings[providerSymbolKey]?.[chartId] ?? EMPTY_STORED_DRAWINGS,
 
       saveCharts: (symbol: string, charts: ChartConfig[]) => {
         if (!symbol.trim()) return;
@@ -163,6 +197,18 @@ export const useChartStateStore = create<ChartStateStore>()(
         });
       },
 
+      saveDrawings: (providerSymbolKey: string, chartId: string, drawings: StoredDrawing[]) => {
+        set(state => {
+          const charts = { ...state.drawings[providerSymbolKey] };
+          if (drawings.length > 0) charts[chartId] = drawings.map(cloneDrawing);
+          else delete charts[chartId];
+          const all = { ...state.drawings };
+          if (Object.keys(charts).length > 0) all[providerSymbolKey] = charts;
+          else delete all[providerSymbolKey];
+          return { drawings: all };
+        });
+      },
+
       clearTrades: (symbol: string, mode: StoredTradeMode) => {
         if (!symbol.trim()) return;
         const key = getSymbolKey(symbol);
@@ -196,7 +242,8 @@ export const useChartStateStore = create<ChartStateStore>()(
         },
         removeItem: (name: string) => chartStateStorage.removeItem(name)
       },
-      partialize: state => ({ bySymbol: state.bySymbol, indicators: state.indicators })
+      // Stores saved before drawings were persisted keep the empty default.
+      partialize: state => ({ bySymbol: state.bySymbol, indicators: state.indicators, drawings: state.drawings })
     }
   )
 );
