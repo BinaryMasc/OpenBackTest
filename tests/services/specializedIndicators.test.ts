@@ -1,9 +1,17 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { findGammaFlip } from '../../src/services/gammaFlip';
 import { loadBitcoinGex } from '../../src/services/bitcoinGex';
 import { loadStopLiquidity } from '../../src/services/stopLiquidity';
 import { subscribeIndicatorLevels, type LevelFeed } from '../../src/services/indicatorLevels';
 
+const storage = new Map<string, string>();
+beforeEach(() => {
+  storage.clear();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+  });
+});
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it('nets BTC open interest by strike at the nearest unexpired expiry and converts USD strikes to USDT', async () => {
@@ -51,7 +59,7 @@ it('finds the nearest repriced gamma sign change and ignores flat or incomplete 
   expect(findGammaFlip([low, { ...mid, volatility: NaN }], 100, years)).toBeUndefined();
 });
 
-it('sizes buy and sell stops independently in $10M tiers and keeps smaller stops while excluding limits and TPs', async () => {
+it('reports buy and sell stops independently and excludes limits and TPs when the heatmap is unavailable', async () => {
   const map = { coin: 'ETH', updatedAt: '2026-11-26T14:23:00Z', buckets: [
     { px: 190, top: 210, stopBuyUsd: 10_000_000, stopSellUsd: 37_500_000 },
     { px: 210, top: 230, stopBuyUsd: 9_999_999, stopSellUsd: 9_000_000, tpSellUsd: 1e9, limitBuyUsd: 1e9 },
@@ -65,12 +73,15 @@ it('sizes buy and sell stops independently in $10M tiers and keeps smaller stops
     headers: { 'X-Blockmetric-Access': 'public' }, signal,
   });
   expect(snapshot.levels).toEqual([
-    { price: 250, label: 'Buy stops $10M', stopTier: 1, notionalUsd: 10_000_000 },
-    { price: 250, label: 'Sell stops $37.5M', stopTier: 3, notionalUsd: 37_500_000, colorKey: 'sellColor' },
-    { price: 275, label: 'Buy stops $10M', stopTier: 1, notionalUsd: 9_999_999 },
-    { price: 275, label: 'Sell stops $9M', stopTier: 1, notionalUsd: 9_000_000, colorKey: 'sellColor' },
+    { price: 250, label: 'Buy stops $10M', notionalUsd: 10_000_000 },
+    { price: 250, label: 'Sell stops $37.5M', notionalUsd: 37_500_000, colorKey: 'sellColor' },
+    { price: 275, label: 'Buy stops $10M', notionalUsd: 9_999_999 },
+    { price: 275, label: 'Sell stops $9M', notionalUsd: 9_000_000, colorKey: 'sellColor' },
   ]);
   expect(snapshot.message).toContain('2026-11-26 14:23 UTC');
+  expect(snapshot.message).toContain('Heatmap unavailable');
+  expect(snapshot.heatmap).toBeUndefined();
+  storage.clear();
   map.buckets[0].stopBuyUsd = 0;
   map.buckets[0].stopSellUsd = 0;
   map.buckets.splice(1);
@@ -79,8 +90,39 @@ it('sizes buy and sell stops independently in $10M tiers and keeps smaller stops
   });
   await expect(loadStopLiquidity('BTCUSDT', signal)).rejects.toThrow('No Hyperliquid stop map for BTC');
   await expect(loadStopLiquidity('ETHBTC', signal)).rejects.toThrow('USDT');
+  storage.clear();
   vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 429 })));
   await expect(loadStopLiquidity('ETHUSDT', signal)).rejects.toThrow('429');
+});
+
+it('caches stops for an hour, falls back to them at the daily limit, and waits for the UTC reset', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.UTC(2026, 11, 25, 10));
+  let limited = false;
+  const map = { coin: 'BTC', updatedAt: '2026-12-25T10:00:00Z', buckets: [{ px: 90, top: 110, stopBuyUsd: 2e7, stopSellUsd: 0 }] };
+  const fetchData = vi.fn(async (url: string) => {
+    if (url.includes('index-tickers')) return Response.json({ code: '0', data: [{ idxPx: '1' }] });
+    if (!url.includes('/whales/stops')) return new Response(null, { status: 500 });
+    return limited ? new Response(null, { status: 401 }) : Response.json({ data: { map } });
+  });
+  vi.stubGlobal('fetch', fetchData);
+  const requests = () => fetchData.mock.calls.filter(([url]) => url.includes('/whales/stops')).length;
+  const load = () => loadStopLiquidity('BTCUSDT', new AbortController().signal);
+  await load();
+  await load();
+  expect(requests()).toBe(1);
+  limited = true;
+  vi.setSystemTime(Date.UTC(2026, 11, 25, 12));
+  expect((await load()).levels).toHaveLength(1);
+  await load();
+  expect(requests()).toBe(2);
+  storage.delete('openbacktest-stop-map:BTC');
+  await expect(load()).rejects.toThrow('daily limit');
+  expect(requests()).toBe(2);
+  limited = false;
+  vi.setSystemTime(Date.UTC(2026, 11, 26, 0, 1));
+  expect((await load()).levels).toHaveLength(1);
+  expect(requests()).toBe(3);
 });
 
 it('shares a poll, clears stale levels on failure, retries, and aborts when the last chart releases it', async () => {

@@ -1,11 +1,11 @@
+import type { LiquidationHeatmap } from './liquidationHeatmap';
+
 /** A price level from the latest public snapshot. colorKey refers to an indicator setting. */
 export interface IndicatorLevel {
   price: number;
   label: string;
   colorKey?: string;
   visibleWhen?: string;
-  /** Stop liquidity in whole $10M increments, used to size dashed lines. */
-  stopTier?: number;
   notionalUsd?: number;
 }
 
@@ -16,6 +16,7 @@ export interface LevelFeed {
 
 export interface LevelSnapshot {
   levels: IndicatorLevel[];
+  heatmap?: LiquidationHeatmap;
   message: string;
   attribution?: { text: string; url: string };
 }

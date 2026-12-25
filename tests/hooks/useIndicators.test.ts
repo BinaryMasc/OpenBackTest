@@ -235,7 +235,7 @@ it('suspends restored API levels while seeking and loads fresh levels on return 
       visible: false, extendData: expect.objectContaining({ levels: [] }),
     }), 'candle_pane');
     await act(async () => hook.rerender({ liveEdge: true }));
-    expect(fetchData).toHaveBeenCalledTimes(4);
+    expect(fetchData.mock.calls.filter(([url]) => url.includes('/whales/stops'))).toHaveLength(2);
     hook.unmount();
   } finally {
     vi.unstubAllGlobals();

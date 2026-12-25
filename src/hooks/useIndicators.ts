@@ -446,6 +446,7 @@ export function useIndicators(
         ...(definition.compatibility.levelFeed && { extendData: {
           color: instance.color, opacity: instance.opacity, settings: instance.settings,
           levels: selectedLevels(instance, snapshot?.levels) ?? [],
+          heatmap: snapshot?.heatmap,
         } }),
       }, getIndicatorPane(instance));
     }

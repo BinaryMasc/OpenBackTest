@@ -171,30 +171,31 @@ describe('additional custom indicators', () => {
   });
 });
 
-it('draws live levels using independent colors and keeps them off historical views', () => {
+it('draws stops as bars sized by notional and keeps them off historical views', () => {
   registerCustomIndicators();
   const draw = registeredByName('Stop Liquidity').draw;
-  const strokes: { color: string; width: number; offset: number }[] = [];
+  const bars: { color: string; width: number }[] = [];
   const ctx = {
-    save: vi.fn(), restore: vi.fn(), fillStyle: '', strokeStyle: '',
-    setLineDash: vi.fn(), lineWidth: 1, lineDashOffset: 0,
-    measureText: () => ({ width: 40 }), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(),
-    stroke() { strokes.push({ color: this.strokeStyle, width: this.lineWidth, offset: this.lineDashOffset }); }, fillText: vi.fn(),
+    save: vi.fn(), restore: vi.fn(), fillStyle: '', measureText: () => ({ width: 40 }), fillText: vi.fn(),
+    fillRect(_x: number, _y: number, width: number) { bars.push({ color: this.fillStyle, width }); },
   };
   const params = {
-    ctx, bounding: { width: 400, height: 300 }, kLineDataList: [{}, {}], visibleRange: { to: 1 },
+    ctx, bounding: { width: 500, height: 300 }, kLineDataList: [{}, {}], visibleRange: { to: 1 },
     yAxis: { convertToPixel: (price: number) => price },
-    indicator: { extendData: { color: '#aaaaaa', opacity: 0.5, settings: { sellColor: '#112233' },
-      levels: [{ price: 150, label: 'Buy stops $10M', stopTier: 1 },
-        { price: 150, label: 'Sell stops $30M', stopTier: 3, colorKey: 'sellColor' }] } },
+    indicator: { extendData: { color: '#aaaaaa', opacity: 0.5, settings: { sellColor: '#112233' } as Record<string, unknown>,
+      levels: [{ price: 150, label: 'Buy stops $10M', notionalUsd: 10e6 },
+        { price: 150, label: 'Sell stops $40M', notionalUsd: 40e6, colorKey: 'sellColor' }] } },
   };
   draw(params);
-  expect(strokes).toEqual([]);
+  expect(bars).toEqual([]);
   draw({ ...params, visibleRange: { to: 2 } });
-  expect(ctx.setLineDash).toHaveBeenCalledWith([6, 6]);
-  expect(strokes).toEqual([
-    { color: '#112233', width: 3, offset: 6 }, { color: '#aaaaaa', width: 1, offset: 0 },
+  expect(bars.filter(bar => bar.color.startsWith('#'))).toEqual([
+    { color: '#112233', width: 80 }, { color: '#aaaaaa', width: 20 },
   ]);
-  const labelRows = ctx.fillText.mock.calls.map(call => Number(call[2]));
-  expect(Math.abs(labelRows[0] - labelRows[1])).toBeGreaterThanOrEqual(15);
+  // Labels that would overlap give way to the larger amount.
+  expect(ctx.fillText.mock.calls.map(call => call[0])).toEqual(['Sell stops $40M']);
+  bars.length = 0;
+  params.indicator.extendData.settings.showStops = false;
+  draw({ ...params, visibleRange: { to: 2 } });
+  expect(bars).toEqual([]);
 });
