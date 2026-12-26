@@ -68,9 +68,13 @@ export function CredentialConnection({ provider }: { provider: StandaloneExecuti
     <form onSubmit={event => void connect(event)} className="space-y-3">
       <div>
         <label htmlFor="live-environment" className={LABEL}>Environment</label>
-        <select id="live-environment" value={environment} onChange={event => setEnvironment(event.target.value)} disabled={isLoading} className={FIELD}>
-          {provider.environments.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-        </select>
+        {provider.environments.length > 1 ? (
+          <select id="live-environment" value={environment} onChange={event => setEnvironment(event.target.value)} disabled={isLoading} className={FIELD}>
+            {provider.environments.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </select>
+        ) : (
+          <output id="live-environment" className="block text-xs text-slate-300">{provider.environments[0].label}</output>
+        )}
       </div>
       {provider.credentialFields.map(field => (
         <div key={field.id}>

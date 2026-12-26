@@ -24,7 +24,7 @@ import {
   type BinanceSymbol,
 } from './binanceMapping';
 import { closingSide, ExchangeExecution, targetPosition, type PreparedOrder } from './exchangeExecution';
-import { ExchangeError, getProxyUrl, parseExchangeJson } from './http';
+import { ExchangeError, parseExchangeJson } from './http';
 import { openReconnectingSocket } from './reconnectingSocket';
 import { createSigner } from './signing';
 
@@ -36,11 +36,7 @@ const QUOTE_SILENCE_MS = 60_000;
 const PROTECTION_PREFIX = 'obt-tpsl-';
 const DUPLICATE_PROTECTION = '-4130';
 
-const ENVIRONMENTS = {
-  live: { rest: () => 'https://fapi.binance.com', stream: 'wss://fstream.binance.com' },
-  // The demo host rejects the CORS preflight of orders.
-  demo: { rest: () => getProxyUrl('binance-demo'), stream: 'wss://demo-fstream.binance.com' },
-};
+const STREAM_URL = 'wss://fstream.binance.com';
 
 /** Portfolio Margin streams also carry COIN-M events, whose order ids are unrelated. */
 interface UserEvent { e?: string; fs?: string; o?: unknown; ao?: unknown }
@@ -69,23 +65,19 @@ export class BinanceExecution extends ExchangeExecution {
 
   private readonly client: BinanceClient;
   private readonly api: BinanceAccountApi;
-  private readonly streamUrl: string;
   private config: BinanceAccountConfig = { dualSidePosition: false, multiAssetsMargin: false };
   private readonly pendingBrackets = new Map<string, PendingBracket>();
 
-  private constructor(client: BinanceClient, api: BinanceAccountApi, streamUrl: string, environment: string) {
-    super({ id: `binance-${environment}`, displayName: `${api.label} (${environment})` });
+  private constructor(client: BinanceClient, api: BinanceAccountApi) {
+    super({ id: BINANCE_EXECUTION_ID, displayName: api.label });
     this.client = client;
     this.api = api;
-    this.streamUrl = streamUrl;
   }
 
-  static async connect({ credentials, environment }: ExecutionConnectOptions): Promise<ExecutionConnection> {
-    const name = environment === 'live' ? 'live' : 'demo';
-    const { rest, stream } = ENVIRONMENTS[name];
-    const client = new BinanceClient(rest(), credentials.apiKey, await createSigner(credentials.apiSecret));
+  static async connect({ credentials }: ExecutionConnectOptions): Promise<ExecutionConnection> {
+    const client = new BinanceClient(credentials.apiKey, await createSigner(credentials.apiSecret));
     await client.syncClock();
-    const connection = new BinanceExecution(client, await detectAccountApi(client, name === 'live'), stream, name);
+    const connection = new BinanceExecution(client, await detectAccountApi(client));
     try {
       await connection.start();
       return connection;
@@ -230,7 +222,7 @@ export class BinanceExecution extends ExchangeExecution {
     const createListenKey = () => this.client.unsigned<{ listenKey: string }>('POST', this.api.paths.listenKey);
     const socket = openReconnectingSocket({
       // Portfolio Margin documents /pm/ws, but only this path delivers its events.
-      url: async () => `${this.streamUrl}/private/ws/${(await createListenKey()).listenKey}`,
+      url: async () => `${STREAM_URL}/private/ws/${(await createListenKey()).listenKey}`,
       // Catch up on anything that happened while disconnected.
       onOpen: () => this.requestRefresh(true),
       onMessage: text => {
@@ -261,7 +253,7 @@ export class BinanceExecution extends ExchangeExecution {
 
   protected openQuoteStream({ symbol }: ExecutionInstrument, onQuote: (quote: ExecutionQuote | null) => void) {
     return openReconnectingSocket({
-      url: () => `${this.streamUrl}/public/ws/${symbol.toLowerCase()}@bookTicker`,
+      url: () => `${STREAM_URL}/public/ws/${symbol.toLowerCase()}@bookTicker`,
       maxSilenceMs: QUOTE_SILENCE_MS,
       onDisconnect: () => onQuote(null),
       onMessage: text => {

@@ -84,15 +84,16 @@ Choose **Live**, then pick the broker in the **Live Account** panel. The broker 
 - Order types are market, limit, BBO (best bid or offer) and stop, with optional TP/SL, post-only and reduce-only.
 - The panel shows capital per margin asset, open positions and working orders. You can close all or half of a position, edit its TP/SL and flatten the account. Orders on the charted symbol also appear on the chart, where you can drag them.
 
-Start with **Demo**, which needs demo API keys from the exchange. Create keys with futures permission only, never with withdrawals, and restrict them to your IP address. Keys stay in the browser and are sent only to the exchange. **Remember** stores them encrypted on this device.
+Binance connects to your real account only. To practice without risk, use **Simulation** mode. Bitget also offers **Demo**, which needs demo API keys from the exchange.
+
+Create keys with futures permission only, never with withdrawals, and restrict them to your IP address. Keys stay in the browser and are sent only to the exchange. **Remember** stores them encrypted on this device.
 
 | Broker | Direct from the browser | Through `npm run dev` or `npm run preview` |
 | --- | --- | --- |
-| Binance live | Yes | Yes |
-| Binance demo | No | Yes |
+| Binance | Yes | Yes |
 | Bitget live and demo | No | Yes |
 
-Bitget and the Binance demo reject signed requests from web pages, so the local Vite server forwards them. To use another forwarder, set `VITE_EXCHANGE_PROXY_URL` to a server you control that maps `/exchange-proxy/<name>` as in [proxyTargets.ts](src/services/exchanges/proxyTargets.ts).
+Bitget rejects signed requests from web pages, so the local Vite server forwards them. To use another forwarder, set `VITE_EXCHANGE_PROXY_URL` to a server you control that maps `/exchange-proxy/<name>` as in [proxyTargets.ts](src/services/exchanges/proxyTargets.ts).
 
 Binance keys need **Enable Futures**, or **Enable Portfolio Margin Trading** if the account uses Portfolio Margin. The app detects which one applies. With Portfolio Margin, the panel covers USD-M futures only, not margin or COIN-M positions.
 

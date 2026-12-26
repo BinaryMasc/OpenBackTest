@@ -1,4 +1,5 @@
 import { Wallet } from 'lucide-react';
+import { sortPositionsBySize } from '../../lib/trading/positionOrder';
 import { useExecutionStore } from '../../store/useExecutionStore';
 import { AccountSummary } from './AccountSummary';
 import type { LivePanelBodyProps } from './livePanelRegistry';
@@ -20,7 +21,7 @@ export function StandardTradingBody({ snapshot }: LivePanelBodyProps) {
           <div className={EMPTY}>No open positions.</div>
         ) : (
           <div className="space-y-2">
-            {snapshot.positions.map(position => (
+            {sortPositionsBySize(snapshot.positions, instruments).map(position => (
               <PositionCard
                 key={`${position.symbol}-${position.side}`}
                 position={position}

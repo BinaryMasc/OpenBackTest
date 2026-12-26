@@ -34,9 +34,9 @@ describe('BinanceExecution', () => {
   let server: { positions: unknown[]; orders: unknown[]; algos: unknown[]; hedge: boolean };
   let routes: Record<string, unknown>;
 
-  const connect = async (environment = 'live') => {
-    const exchange = installExchange(routes, '/exchange-proxy/binance-demo');
-    connection = await BinanceExecution.connect({ environment, credentials: { apiKey: 'key', apiSecret: SECRET } });
+  const connect = async () => {
+    const exchange = installExchange(routes);
+    connection = await BinanceExecution.connect({ environment: 'live', credentials: { apiKey: 'key', apiSecret: SECRET } });
     return exchange;
   };
   const settle = (ms = 200) => vi.advanceTimersByTimeAsync(ms);
@@ -265,13 +265,6 @@ describe('BinanceExecution', () => {
       .rejects.toThrow(/may still have been executed/);
   });
 
-  it('uses the local proxy and demo streams for the demo environment', async () => {
-    const { requests } = await connect('demo');
-    await settle();
-    expect(requests.every(item => item.url.includes('/exchange-proxy/binance-demo/'))).toBe(true);
-    expect(userStream().url).toBe('wss://demo-fstream.binance.com/private/ws/listen');
-  });
-
   it('streams quotes and clears them when the feed drops', async () => {
     await connect();
     const onQuote = vi.fn();
@@ -328,12 +321,7 @@ describe('BinanceExecution', () => {
   it('explains what to check when Binance rejects the key', async () => {
     routes['GET /fapi/v1/accountConfig'] = rejectedKey;
     routes['GET /papi/v1/um/accountConfig'] = rejectedKey;
-    await expect(connect()).rejects.toThrow(/Enable Futures.*Portfolio Margin.*environment.*IP restriction/);
-  });
-
-  it('does not try Portfolio Margin with demo keys', async () => {
-    routes['GET /fapi/v1/accountConfig'] = rejectedKey;
-    await expect(connect('demo')).rejects.toThrow(/rejected this API key/);
+    await expect(connect()).rejects.toThrow(/Enable Futures.*Portfolio Margin.*IP restriction/);
   });
 
   it('reports an outage as such instead of blaming the key', async () => {
@@ -381,7 +369,7 @@ describe('BinanceExecution', () => {
       expect(sent('GET', '/papi/v1/account')[0].url).toMatch(/^https:\/\/papi\.binance\.com\//);
       const state = await connection.getAccountState('any');
       expect(state).toMatchObject({ sharedCollateral: true, equity: 1000, buyingPower: 740, marginUsed: 260 });
-      expect(state.account.displayName).toBe('Binance Portfolio Margin (live)');
+      expect(state.account.displayName).toBe('Binance Portfolio Margin');
       expect(state.balances).toEqual([
         { asset: 'USDT', balance: 900, equity: 890 },
         { asset: 'BTC', balance: 0.002, equity: 0.002 },

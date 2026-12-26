@@ -6,19 +6,18 @@ type Params = Record<string, string | number | boolean | undefined>;
 const EXCHANGE = 'Binance';
 const RECEIVE_WINDOW_MS = 5000;
 const TIMESTAMP_REJECTED = '-1021';
+const FUTURES_URL = 'https://fapi.binance.com';
 /** Portfolio Margin accounts are served by their own host. */
 const PORTFOLIO_MARGIN_URL = 'https://papi.binance.com';
 
 /** Authenticated access to the Binance USD-M Futures and Portfolio Margin REST APIs. */
 export class BinanceClient {
-  private readonly baseUrl: string;
   private readonly apiKey: string;
   private readonly signer: RequestSigner;
   /** Signed requests fail when the computer clock drifts, so server time is used. */
   private clockOffsetMs = 0;
 
-  constructor(baseUrl: string, apiKey: string, signer: RequestSigner) {
-    this.baseUrl = baseUrl;
+  constructor(apiKey: string, signer: RequestSigner) {
     this.apiKey = apiKey;
     this.signer = signer;
   }
@@ -62,7 +61,7 @@ export class BinanceClient {
   private async send<T>(method: string, path: string, query: URLSearchParams, withKey: boolean): Promise<T> {
     const { ok, status, data } = await requestExchange<T & { code?: number | string; msg?: string }>(
       EXCHANGE,
-      `${path.startsWith('/papi/') ? PORTFOLIO_MARGIN_URL : this.baseUrl}${path}${query.size ? `?${query}` : ''}`,
+      `${path.startsWith('/papi/') ? PORTFOLIO_MARGIN_URL : FUTURES_URL}${path}${query.size ? `?${query}` : ''}`,
       { method, headers: withKey ? { 'X-MBX-APIKEY': this.apiKey } : undefined }
     );
     if (!ok) {

@@ -36,7 +36,8 @@ export interface StandaloneExecutionProvider {
 
 export type ExecutionProvider = SharedExecutionProvider | StandaloneExecutionProvider;
 
-const ENVIRONMENTS = [{ id: 'demo', label: 'Demo' }, { id: 'live', label: 'Live (real funds)' }];
+const LIVE = { id: 'live', label: 'Live (real funds)' };
+const DEMO = { id: 'demo', label: 'Demo' };
 const KEY_ADVICE = 'Create a key with futures trading only. Never enable withdrawals, and restrict it to your IP address.';
 
 const EXECUTION_PROVIDERS = new Map<string, ExecutionProvider>();
@@ -58,7 +59,7 @@ registerExecutionProvider({
   id: BINANCE_EXECUTION_ID,
   name: 'Binance Futures',
   kind: 'standalone',
-  environments: ENVIRONMENTS,
+  environments: [LIVE],
   credentialFields: [
     { id: 'apiKey', label: 'API key' },
     { id: 'apiSecret', label: 'API secret', secret: true },
@@ -67,7 +68,6 @@ registerExecutionProvider({
     KEY_ADVICE,
     'Portfolio Margin accounts are detected automatically. Their keys need "Enable Portfolio Margin Trading".',
     'TP/SL on a limit order is sent when the order fills. Keep this tab open until then.',
-    'Demo needs the local server (npm run dev or npm run preview).',
   ],
   connect: BinanceExecution.connect,
 });
@@ -76,7 +76,7 @@ registerExecutionProvider({
   id: BITGET_EXECUTION_ID,
   name: 'Bitget Futures',
   kind: 'standalone',
-  environments: ENVIRONMENTS,
+  environments: [DEMO, LIVE],
   credentialFields: [
     { id: 'apiKey', label: 'API key' },
     { id: 'apiSecret', label: 'API secret', secret: true },

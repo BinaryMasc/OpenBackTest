@@ -68,7 +68,7 @@ export const PORTFOLIO_MARGIN_ACCOUNT: BinanceAccountApi = {
 export const KEY_REJECTED = '-2015';
 
 /** Portfolio Margin keys are rejected by the futures API and need their own. */
-export async function detectAccountApi(client: BinanceClient, canUsePortfolioMargin: boolean): Promise<BinanceAccountApi> {
+export async function detectAccountApi(client: BinanceClient): Promise<BinanceAccountApi> {
   const isAccepted = async ({ paths }: BinanceAccountApi) => {
     try {
       await client.signed('GET', paths.accountConfig);
@@ -79,11 +79,10 @@ export async function detectAccountApi(client: BinanceClient, canUsePortfolioMar
     }
   };
   if (await isAccepted(FUTURES_ACCOUNT)) return FUTURES_ACCOUNT;
-  if (canUsePortfolioMargin && await isAccepted(PORTFOLIO_MARGIN_ACCOUNT)) return PORTFOLIO_MARGIN_ACCOUNT;
+  if (await isAccepted(PORTFOLIO_MARGIN_ACCOUNT)) return PORTFOLIO_MARGIN_ACCOUNT;
   throw new ExchangeError(
     'Binance rejected this API key. Check that its permissions include "Enable Futures", or "Enable Portfolio Margin Trading" '
-    + 'for a Portfolio Margin account, that the selected environment matches the key (demo and live keys differ), '
-    + 'and that any IP restriction includes yours.',
+    + 'for a Portfolio Margin account, and that any IP restriction includes yours. Demo keys are not supported.',
     { code: KEY_REJECTED }
   );
 }
