@@ -6,13 +6,28 @@ import type {
   ExecutionConfirmation,
   OrderRequest,
   OrderUpdate,
-  ExecutionFill
+  ExecutionFill,
+  ExecutionInstrument,
+  ExecutionStatus,
+  ClosePositionRequest,
+  PositionProtectionRequest
 } from '../services/execution';
+import {
+  DEFAULT_EXECUTION_PROVIDER_ID,
+  getExecutionProvider,
+  type ExecutionConnectOptions
+} from '../services/executionRegistry';
 import { useMarketDataStore } from './useMarketDataStore';
 import { getErrorMessage as toErrorMessage } from '../lib/errors';
 import { sameSymbol } from '../lib/symbols';
 
 interface ExecutionStoreState {
+  providerId: string;
+  /** Contracts the broker can trade, which may differ from the chart's symbols. */
+  instruments: ExecutionInstrument[];
+  /** Instrument that new orders use. Null follows the charted symbol. */
+  tradeSymbol: string | null;
+  status: ExecutionStatus | null;
   connection: ExecutionConnection | null;
   accounts: ExecutionAccount[];
   selectedAccountId: string | null;
@@ -24,10 +39,20 @@ interface ExecutionStoreState {
   error: string | null;
   fills: ExecutionFill[];
 
+  selectProvider: (providerId: string) => void;
+  /** Uses the broker session shared by the market-data connection. */
   connect: () => Promise<void>;
+  /** Signs in to a provider that does not depend on the chart's data source. */
+  connectProvider: (options: ExecutionConnectOptions) => Promise<boolean>;
+  refresh: () => Promise<void>;
+  setTradeSymbol: (symbol: string | null) => void;
   selectAccount: (accountId: string) => Promise<void>;
   placeOrder: (order: OrderRequest) => Promise<OrderUpdate | null>;
   cancelOrder: (orderId: string) => Promise<OrderUpdate | null>;
+  /** Moves a working order. Resolves to false when it could not be moved. */
+  modifyOrder: (order: OrderUpdate, price: number) => Promise<boolean>;
+  closePosition: (request: ClosePositionRequest) => Promise<boolean>;
+  setProtection: (request: PositionProtectionRequest) => Promise<boolean>;
   cancelAll: (symbol?: string) => Promise<void>;
   flatten: (symbol?: string) => Promise<void>;
   requestConfirmation: (confirmation: ExecutionConfirmation) => void;
@@ -49,14 +74,19 @@ function closeSubscription(subscription: { close: () => void } | null) {
 let accountSubscription: { close: () => void } | null = null;
 let orderSubscription: { close: () => void } | null = null;
 let fillSubscription: { close: () => void } | null = null;
+let statusSubscription: { close: () => void } | null = null;
+/** Standalone sessions belong to this store. Shared ones belong to the market-data store. */
+let ownedConnection: ExecutionConnection | null = null;
 
 function clearSubscriptions() {
   closeSubscription(accountSubscription);
   closeSubscription(orderSubscription);
   closeSubscription(fillSubscription);
+  closeSubscription(statusSubscription);
   accountSubscription = null;
   orderSubscription = null;
   fillSubscription = null;
+  statusSubscription = null;
 }
 
 export const useExecutionStore = create<ExecutionStoreState>((set, get) => {
@@ -67,11 +97,16 @@ export const useExecutionStore = create<ExecutionStoreState>((set, get) => {
     clearSubscriptions();
     accountSubscription = connection.subscribeAccountState(accountId, state => {
       if (get().connection === connection && get().selectedAccountId === accountId) {
-        set({ accountState: state, error: null });
+        // Keep the last error: streams update every few seconds and would hide it.
+        set({ accountState: state });
       }
     });
+    statusSubscription = connection.subscribeExecutionStatus?.(status => {
+      if (get().connection === connection) set({ status });
+    }) ?? null;
     orderSubscription = connection.subscribeOrderUpdates(update => {
       if (get().connection !== connection) return;
+      if (update.status === 'rejected' && update.rejectReason) set({ error: update.rejectReason });
       const current = get().accountState;
       if (!current || current.account.id !== accountId) return;
       if (update.accountId && update.accountId !== accountId) return;
@@ -93,14 +128,61 @@ export const useExecutionStore = create<ExecutionStoreState>((set, get) => {
       set(state => ({ fills: [...state.fills, fill] }));
       void connection.getAccountState(accountId).then(state => {
         if (get().connection === connection && get().selectedAccountId === accountId) {
-          set({ accountState: state, error: null });
+          set({ accountState: state });
         }
-      });
+      }).catch(() => undefined);
     });
     set({ accountState, isLoading: false, error: null });
   };
 
+  /** Loads accounts, instruments and live updates of an authenticated connection. */
+  const attach = async (connection: ExecutionConnection, sequence: number) => {
+    clearSubscriptions();
+    set({ connection, isLoading: true, error: null, status: null, accountState: null, fills: [] });
+    try {
+      const [accounts, instruments] = await Promise.all([
+        connection.listAccounts(),
+        connection.listInstruments?.() ?? []
+      ]);
+      if (sequence !== requestSequence || get().connection !== connection) return;
+      set({ accounts, instruments });
+      const selectedAccountId = accounts.some(account => account.id === get().selectedAccountId)
+        ? get().selectedAccountId
+        : accounts[0]?.id || null;
+      if (!selectedAccountId) {
+        set({ isLoading: false, error: 'The broker returned no trading accounts.' });
+        return;
+      }
+      set({ selectedAccountId });
+      await loadSelectedAccount(connection, selectedAccountId, sequence);
+    } catch (error) {
+      if (sequence === requestSequence) set({ isLoading: false, error: getErrorMessage(error) });
+    }
+  };
+
+  /** Runs one broker action and reports whether it succeeded. */
+  const submit = async (action: (connection: ExecutionConnection) => Promise<unknown> | undefined): Promise<boolean> => {
+    const connection = get().connection;
+    if (!connection) return false;
+    set({ isSubmitting: true, error: null });
+    try {
+      const pending = action(connection);
+      if (!pending) throw new Error(`${connection.sourceName} does not support this action.`);
+      await pending;
+      return true;
+    } catch (error) {
+      set({ error: getErrorMessage(error) });
+      return false;
+    } finally {
+      set({ isSubmitting: false });
+    }
+  };
+
   return {
+    providerId: DEFAULT_EXECUTION_PROVIDER_ID,
+    instruments: [],
+    tradeSymbol: null,
+    status: null,
     connection: null,
     accounts: [],
     selectedAccountId: null,
@@ -120,26 +202,42 @@ export const useExecutionStore = create<ExecutionStoreState>((set, get) => {
         return;
       }
 
+      await attach(connection, ++requestSequence);
+    },
+
+    selectProvider: (providerId: string) => {
+      if (providerId === get().providerId || !getExecutionProvider(providerId)) return;
+      get().disconnect();
+      set({ providerId, tradeSymbol: null });
+    },
+
+    connectProvider: async (options: ExecutionConnectOptions) => {
+      const provider = getExecutionProvider(get().providerId);
+      if (provider?.kind !== 'standalone') return false;
+      get().disconnect();
       const sequence = ++requestSequence;
-      clearSubscriptions();
-      set({ connection, isLoading: true, error: null, accountState: null, fills: [] });
+      set({ isLoading: true });
       try {
-        const accounts = await connection.listAccounts();
-        if (sequence !== requestSequence || get().connection !== connection) return;
-        set({ accounts });
-        const selectedAccountId = accounts.some(account => account.id === get().selectedAccountId)
-          ? get().selectedAccountId
-          : accounts[0]?.id || null;
-        if (!selectedAccountId) {
-          set({ isLoading: false, error: 'The broker returned no trading accounts.' });
-          return;
+        const connection = await provider.connect(options);
+        if (sequence !== requestSequence) {
+          connection.close();
+          return false;
         }
-        set({ selectedAccountId });
-        await loadSelectedAccount(connection, selectedAccountId, sequence);
+        ownedConnection = connection;
+        await attach(connection, sequence);
+        return get().connection === connection;
       } catch (error) {
         if (sequence === requestSequence) set({ isLoading: false, error: getErrorMessage(error) });
+        return false;
       }
     },
+
+    refresh: async () => {
+      if (ownedConnection) await attach(ownedConnection, ++requestSequence);
+      else await get().connect();
+    },
+
+    setTradeSymbol: (symbol: string | null) => set({ tradeSymbol: symbol }),
 
     selectAccount: async (accountId: string) => {
       const connection = get().connection;
@@ -234,6 +332,28 @@ export const useExecutionStore = create<ExecutionStoreState>((set, get) => {
       }
     },
 
+    modifyOrder: async (order: OrderUpdate, price: number) => {
+      if (get().connection?.modifyOrder) return submit(connection => connection.modifyOrder?.(order, price));
+
+      // Without native support the order is cancelled and submitted again.
+      if (!await get().cancelOrder(order.orderId)) return false;
+      const isTrigger = order.orderType !== 'limit';
+      return Boolean(await get().placeOrder({
+        symbol: order.symbol,
+        side: order.side,
+        quantity: order.quantity - order.filledQuantity,
+        orderType: order.orderType,
+        reduceOnly: order.reduceOnly,
+        limitPrice: isTrigger ? order.limitPrice : price,
+        ...(isTrigger && { stopPrice: price }),
+        clientOrderId: `${order.clientOrderId || order.orderId}-move-${Date.now()}`
+      }));
+    },
+
+    closePosition: (request: ClosePositionRequest) => submit(connection => connection.closePosition?.(request)),
+
+    setProtection: (request: PositionProtectionRequest) => submit(connection => connection.setProtection?.(request)),
+
     cancelAll: async (symbol?: string) => {
       const connection = get().connection;
       if (!connection) return;
@@ -290,7 +410,9 @@ export const useExecutionStore = create<ExecutionStoreState>((set, get) => {
     disconnect: () => {
       requestSequence += 1;
       clearSubscriptions();
-      set({ connection: null, accounts: [], selectedAccountId: null, accountState: null, fills: [], isLoading: false, isSubmitting: false, pendingConfirmation: null, error: null });
+      ownedConnection?.close();
+      ownedConnection = null;
+      set({ connection: null, status: null, instruments: [], accounts: [], selectedAccountId: null, accountState: null, fills: [], isLoading: false, isSubmitting: false, pendingConfirmation: null, error: null });
     }
   };
 });

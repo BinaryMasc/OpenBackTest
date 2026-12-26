@@ -2,7 +2,7 @@ import { useState, useCallback, useMemo } from 'react';
 import type { Chart } from 'klinecharts';
 import { CANDLE_PANE_ID } from '../lib/chart/constants';
 import type { MenuGroup } from '../components/TradingChart/ContextMenu';
-import type { ExecutionConfirmation, ExecutionPosition, OrderRequest } from '../services/execution';
+import type { ExecutionConfirmation, ExecutionPosition, OrderRequest, PositionProtectionRequest } from '../services/execution';
 import { Target, ShieldAlert, Maximize2, Settings2 } from 'lucide-react';
 import { useChartStyleStore } from '../store/useChartStyleStore';
 import React from 'react';
@@ -18,6 +18,8 @@ interface UseContextMenuProps {
   setTakeProfit: (price: number | null) => void;
   setStopLoss: (price: number | null) => void;
   placeOrder: (order: OrderRequest) => Promise<unknown>;
+  /** Set when the broker can attach TP/SL to a position instead of using separate orders. */
+  setProtection?: (request: PositionProtectionRequest) => Promise<unknown>;
   requestConfirmation: (confirmation: ExecutionConfirmation) => void;
   askForConfirmations: boolean;
 }
@@ -33,6 +35,7 @@ export function useContextMenu({
   setTakeProfit,
   setStopLoss,
   placeOrder,
+  setProtection,
   requestConfirmation,
   askForConfirmations
 }: UseContextMenuProps) {
@@ -79,16 +82,27 @@ export function useContextMenu({
         : false;
 
     const requestLiveOrder = (order: OrderRequest, description: string) => {
+      const submit = async () => {
+        if (setProtection && livePosition && livePosition.side !== 'flat') {
+          await setProtection({
+            symbol: livePosition.symbol,
+            side: livePosition.side,
+            ...(order.orderType === 'stop' ? { stopLossPrice: order.stopPrice } : { takeProfitPrice: order.limitPrice }),
+          });
+        } else {
+          await placeOrder(order);
+        }
+      };
       if (!askForConfirmations) {
-        void placeOrder(order);
+        void submit();
         return;
       }
       requestConfirmation({
-        description,
+        description: setProtection && livePosition
+          ? `Set the ${order.orderType === 'stop' ? 'stop loss' : 'take profit'} of the live ${livePosition.side} ${livePosition.quantity} ${livePosition.symbol} position near ${contextMenu.price.toFixed(4)}?`
+          : description,
         confirmLabel: 'Send live order',
-        submit: async () => {
-          await placeOrder(order);
-        }
+        submit
       });
     };
 
@@ -170,7 +184,7 @@ export function useContextMenu({
         ]
       }
     ];
-  }, [contextMenu, position, mode, symbol, livePosition, currentPrice, setTakeProfit, setStopLoss, placeOrder, requestConfirmation, askForConfirmations, chartRef]);
+  }, [contextMenu, position, mode, symbol, livePosition, currentPrice, setTakeProfit, setStopLoss, placeOrder, setProtection, requestConfirmation, askForConfirmations, chartRef]);
 
   return {
     contextMenu,

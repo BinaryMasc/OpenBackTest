@@ -67,6 +67,7 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
   const reloadBinanceHistory = useMarketDataStore(state => state.reloadBinanceHistory);
   const accountState = useExecutionStore(state => state.accountState);
   const placeOrder = useExecutionStore(state => state.placeOrder);
+  const setProtection = useExecutionStore(state => state.connection?.setProtection ? state.setProtection : undefined);
   const requestConfirmation = useExecutionStore(state => state.requestConfirmation);
   const askForConfirmations = useExecutionStore(state => state.askForConfirmations);
 
@@ -141,6 +142,7 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
     setTakeProfit,
     setStopLoss,
     placeOrder,
+    setProtection,
     requestConfirmation,
     askForConfirmations
   });

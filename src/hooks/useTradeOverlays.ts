@@ -72,7 +72,7 @@ function getProtectiveOrderLabel(order: OrderUpdate, position: ExecutionPosition
   const closesShort = position.side === 'short' && order.side === 'buy';
   if (!closesLong && !closesShort) return null;
 
-  if (order.orderType === 'limit') return 'TP';
+  if (order.orderType === 'limit' || order.orderType === 'take-profit') return 'TP';
   if (order.orderType === 'stop' || order.orderType === 'stop-limit') return 'SL';
   return null;
 }
@@ -155,8 +155,8 @@ export function useTradeOverlays(
   const accountState = useExecutionStore(state => state.accountState);
   const liveFills = useExecutionStore(state => state.fills);
   const marketSymbols = useMarketDataStore(state => state.symbols);
-  const cancelOrder = useExecutionStore(state => state.cancelOrder);
-  const placeOrder = useExecutionStore(state => state.placeOrder);
+  const brokerInstruments = useExecutionStore(state => state.instruments);
+  const modifyOrder = useExecutionStore(state => state.modifyOrder);
   const upColor = useChartStyleStore(state => state.upColor);
   const downColor = useChartStyleStore(state => state.downColor);
 
@@ -281,19 +281,19 @@ export function useTradeOverlays(
     chart.removeOverlay({ groupId: BROKER_GROUP_ID });
     if (!isLive || !accountState || !currentSymbol) return;
 
-    const contractMultiplier = getLiveContractMultiplier(marketSymbols, currentSymbol, contractSize);
+    const contractMultiplier = getLiveContractMultiplier([...brokerInstruments, ...marketSymbols], currentSymbol, contractSize);
     const openPositions = accountState.positions.filter(item =>
       sameSymbol(item.symbol, currentSymbol) && item.side !== 'flat' && item.quantity > 0,
     );
-    const livePosition = openPositions[0];
 
-    openPositions.forEach(item => {
+    openPositions.forEach((item, index) => {
       const averagePrice = item.averagePrice;
       if (!isPositiveFinite(averagePrice)) return;
       const side = item.side === 'short' ? 'SHORT' : 'LONG';
       const pnl = calculateLivePnL(item, currentPrice, contractMultiplier);
       chart.createOverlay({
-        id: `broker_position_${item.symbol}`,
+        // Hedge-mode accounts can hold a long and a short of one symbol.
+        id: index === 0 ? `broker_position_${item.symbol}` : `broker_position_${item.symbol}_${item.side}`,
         name: 'positionLine',
         groupId: BROKER_GROUP_ID,
         extendData: {
@@ -308,7 +308,7 @@ export function useTradeOverlays(
     accountState.orders
       .filter(item => sameSymbol(item.symbol, currentSymbol)
         && WORKING_ORDER_STATUSES.has(item.status)
-        && (item.orderType === 'limit' || item.orderType === 'stop' || item.orderType === 'stop-limit'))
+        && item.orderType !== 'market')
       .forEach(item => {
         const originalPrice = item.orderType === 'limit' ? item.limitPrice : item.stopPrice;
         if (!isPositiveFinite(originalPrice)) return;
@@ -319,7 +319,8 @@ export function useTradeOverlays(
           ? 'LIMIT'
           : item.orderType === 'stop-limit'
             ? 'STOP LIMIT'
-            : 'STOP';
+            : item.orderType === 'take-profit' ? 'TAKE PROFIT' : 'STOP';
+        const livePosition = openPositions.find(position => position.side === (item.side === 'sell' ? 'long' : 'short'));
         const protectiveLabel = getProtectiveOrderLabel(item, livePosition);
         const overlayName = protectiveLabel === 'TP'
           ? 'tpLine'
@@ -328,13 +329,15 @@ export function useTradeOverlays(
             : 'brokerLine';
         const color = item.side === 'buy' ? upColor : downColor;
         const overlayId = `broker_order_${item.orderId}`;
-        const remainingQuantity = Math.max(0, item.quantity - item.filledQuantity);
+        const remainingQuantity = item.closesPosition
+          ? livePosition?.quantity ?? 0
+          : Math.max(0, item.quantity - item.filledQuantity);
         const orderText = (value: number, dragged = false) => {
           if (protectiveLabel && livePosition) {
             const pnl = calculateLivePnL(livePosition, value, contractMultiplier, remainingQuantity);
             return `${protectiveLabel}: ${formatPrice(value)} (${formatPnL(pnl)})`;
           }
-          return `${protectiveLabel ?? orderLabel} ${side} ${item.quantity} @ ${formatPrice(value)} | ${dragged ? 'DRAGGED' : status}`;
+          return `${protectiveLabel ?? orderLabel} ${side} ${item.closesPosition ? 'POSITION' : item.quantity} @ ${formatPrice(value)} | ${dragged ? 'DRAGGED' : status}`;
         };
         const extendDataAt = (value: number, dragged = false) => overlayName === 'brokerLine'
           ? { text: orderText(value, dragged), color, dashed: true }
@@ -353,28 +356,17 @@ export function useTradeOverlays(
           },
           onPressedMoveEnd: (event: OverlayEvent) => {
             const value = event.overlay.points[0]?.value;
-            if (!isPositiveFinite(value) || value === originalPrice || remainingQuantity <= 0) return false;
+            if (!isPositiveFinite(value) || value === originalPrice || (!item.closesPosition && remainingQuantity <= 0)) return false;
 
-            // Brokers cannot move an order in place: cancel and resubmit.
-            void (async () => {
-              const cancelled = await cancelOrder(item.orderId);
-              if (!cancelled) return;
-              await placeOrder({
-                symbol: item.symbol,
-                side: item.side,
-                quantity: remainingQuantity,
-                orderType: item.orderType,
-                reduceOnly: item.reduceOnly,
-                ...(item.orderType === 'limit' ? { limitPrice: value } : item.orderType === 'stop-limit' ? { limitPrice: item.limitPrice } : {}),
-                ...(item.orderType === 'stop' || item.orderType === 'stop-limit' ? { stopPrice: value } : {}),
-                clientOrderId: `${item.clientOrderId || item.orderId}-move-${Date.now()}`,
-              });
-            })();
+            void modifyOrder(item, value).then(moved => {
+              // Put the line back where the order still is.
+              if (!moved) chart.overrideOverlay({ id: overlayId, extendData: extendDataAt(originalPrice), points: [{ value: originalPrice }] });
+            });
             return false;
           },
         });
       });
-  }, [chartRef, chartReady, isLive, currentSymbol, currentPrice, accountState, marketSymbols, contractSize, cancelOrder, placeOrder, upColor, downColor]);
+  }, [chartRef, chartReady, isLive, currentSymbol, currentPrice, accountState, marketSymbols, contractSize, brokerInstruments, modifyOrder, upColor, downColor]);
 
   // Trade arrows. Trades after the playback cursor (e.g. after seeking back)
   // are hidden until playback reaches them again.

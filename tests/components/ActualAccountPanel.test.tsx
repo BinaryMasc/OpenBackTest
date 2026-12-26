@@ -31,7 +31,11 @@ describe('LiveAccountPanel', () => {
 
   beforeEach(() => {
     const executionState = {
+      providerId: 'rithmic',
       connection: { sourceId: 'rithmic' },
+      instruments: [],
+      tradeSymbol: null,
+      status: null,
       accounts: [{ id: 'paper-1', displayName: 'Paper Account' }],
       selectedAccountId: 'paper-1',
       accountState,

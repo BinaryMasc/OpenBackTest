@@ -298,4 +298,47 @@ describe('useTradeOverlays', () => {
         extendData: { text: 'LONG 2 @ 100 | PnL: +100.00' },
       });
   });
+
+  describe('orders that close the whole position', () => {
+    const openStop = (modifyOrder: () => Promise<boolean>) => {
+      useBacktestStore.setState({
+        mode: 'live',
+        symbol: 'TEST',
+        rawData: [{ time: 1000, open: 100, high: 100, low: 100, close: 100, volume: 1 }],
+        currentIndex: 0,
+      });
+      useExecutionStore.setState({
+        modifyOrder,
+        accountState: {
+          account: { id: 'main' },
+          positions: [
+            { symbol: 'TEST', side: 'long', quantity: 2, averagePrice: 100 },
+            { symbol: 'TEST', side: 'short', quantity: 5, averagePrice: 100 },
+          ],
+          orders: [{
+            orderId: 'sl', symbol: 'TEST', side: 'sell', orderType: 'stop', stopPrice: 90, quantity: 0, filledQuantity: 0, status: 'working', closesPosition: true,
+          }],
+          statistics: { openPositions: 2, workingOrders: 1, updatedAt: 1000 },
+          updatedAt: 1000,
+        },
+      });
+      renderHook(() => useTradeOverlays(chartRef));
+      return chart.createOverlay.mock.calls.map(([overlay]) => overlay).find(overlay => overlay.id === 'broker_order_sl');
+    };
+
+    it('labels them with the P&L of the position they protect', () => {
+      expect(openStop(vi.fn())).toMatchObject({ name: 'slLine', extendData: 'SL: 90 (-20.00)' });
+      expect(chart.createOverlay.mock.calls.map(([overlay]) => overlay.id)).toEqual(
+        expect.arrayContaining(['broker_position_TEST', 'broker_position_TEST_short'])
+      );
+    });
+
+    it('returns a dragged line to its order when the move fails', async () => {
+      const modifyOrder = vi.fn(async () => false);
+      const overlay = openStop(modifyOrder);
+      await act(async () => overlay.onPressedMoveEnd({ overlay: { points: [{ value: 95 }] } }));
+      expect(modifyOrder).toHaveBeenCalledWith(expect.objectContaining({ orderId: 'sl' }), 95);
+      expect(chart.overrideOverlay).toHaveBeenLastCalledWith(expect.objectContaining({ points: [{ value: 90 }] }));
+    });
+  });
 });

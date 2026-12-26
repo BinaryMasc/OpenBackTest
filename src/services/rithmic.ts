@@ -4,6 +4,7 @@ import type {
   ExecutionAccountState,
   ExecutionConnection,
   ExecutionFill,
+  ExecutionInstrument,
   OrderRequest,
   OrderUpdate,
 } from './execution';
@@ -307,6 +308,8 @@ class RithmicGatewayConnection implements MarketDataConnection, ExecutionConnect
   };
 
   getExecutionConnection = (): ExecutionConnection => this;
+
+  listInstruments = async (): Promise<ExecutionInstrument[]> => this.symbols;
 
   listAccounts = async (): Promise<ExecutionAccount[]> => {
     const response = await this.request({ type: 'accounts' });
