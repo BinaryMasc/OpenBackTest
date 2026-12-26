@@ -5,25 +5,21 @@ export interface BitgetCredentials { apiKey: string; passphrase: string }
 
 const EXCHANGE = 'Bitget';
 const SUCCESS = '00000';
-/** Shared by both environments. Bitget answers 404 to demo requests for it. */
-const TIME_PATH = '/api/v2/public/time';
 
 /** Authenticated access to the Bitget v2 futures REST API through the local proxy. */
 export class BitgetClient {
-  readonly isDemo: boolean;
   private readonly credentials: BitgetCredentials;
   private readonly signer: RequestSigner;
   private clockOffsetMs = 0;
 
-  constructor(credentials: BitgetCredentials, signer: RequestSigner, isDemo: boolean) {
+  constructor(credentials: BitgetCredentials, signer: RequestSigner) {
     this.credentials = credentials;
     this.signer = signer;
-    this.isDemo = isDemo;
   }
 
   async syncClock(): Promise<void> {
     const sentAt = Date.now();
-    const { serverTime } = await this.get<{ serverTime: string }>(TIME_PATH);
+    const { serverTime } = await this.get<{ serverTime: string }>('/api/v2/public/time');
     this.clockOffsetMs = Math.round(Number(serverTime) - (sentAt + Date.now()) / 2);
   }
 
@@ -63,7 +59,6 @@ export class BitgetClient {
           'ACCESS-TIMESTAMP': timestamp,
           'ACCESS-PASSPHRASE': this.credentials.passphrase,
           'Content-Type': 'application/json',
-          ...(this.isDemo && path !== TIME_PATH && { paptrading: '1' }),
         },
       }
     );

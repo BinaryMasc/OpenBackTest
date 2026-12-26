@@ -22,9 +22,9 @@ describe('BitgetExecution', () => {
   let posMode: string;
   let plans: unknown[];
 
-  const connect = async (environment = 'live') => {
+  const connect = async () => {
     const exchange = installExchange(routes, '/exchange-proxy/bitget');
-    connection = await BitgetExecution.connect({ environment, credentials: { apiKey: 'key', apiSecret: SECRET, passphrase: 'pass' } });
+    connection = await BitgetExecution.connect({ credentials: { apiKey: 'key', apiSecret: SECRET, passphrase: 'pass' } });
     return exchange;
   };
 
@@ -68,13 +68,7 @@ describe('BitgetExecution', () => {
       const path = `${pathname.replace('/exchange-proxy/bitget', '')}${search}`;
       expect(request.headers['ACCESS-SIGN']).toBe(createHmac('sha256', SECRET)
         .update(`${request.headers['ACCESS-TIMESTAMP']}${request.method}${path}${request.rawBody}`).digest('base64'));
-      expect(request.headers).not.toHaveProperty('paptrading');
     }
-  });
-
-  it('marks demo requests, except the shared clock that rejects them', async () => {
-    const { requests } = await connect('demo');
-    expect(requests.filter(item => item.headers.paptrading !== '1').map(item => item.path)).toEqual(['/api/v2/public/time']);
   });
 
   it('maps capital, positions and instruments from both products', async () => {

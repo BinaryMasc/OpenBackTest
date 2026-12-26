@@ -4,7 +4,6 @@ import { BITGET_EXECUTION_ID, BitgetExecution } from './exchanges/bitgetExecutio
 import { RITHMIC_SOURCE_ID, RITHMIC_SOURCE_NAME } from './rithmic';
 
 export interface ExecutionConnectOptions {
-  environment: string;
   credentials: Record<string, string>;
 }
 
@@ -26,8 +25,6 @@ export interface StandaloneExecutionProvider {
   readonly id: string;
   readonly name: string;
   readonly kind: 'standalone';
-  /** The first one is preselected. */
-  readonly environments: ReadonlyArray<{ id: string; label: string }>;
   readonly credentialFields: readonly ExecutionCredentialField[];
   /** Requirements and limits the user should know before connecting. */
   readonly notes: readonly string[];
@@ -36,8 +33,7 @@ export interface StandaloneExecutionProvider {
 
 export type ExecutionProvider = SharedExecutionProvider | StandaloneExecutionProvider;
 
-const LIVE = { id: 'live', label: 'Live (real funds)' };
-const DEMO = { id: 'demo', label: 'Demo' };
+const REAL_FUNDS = 'Connects to your real account. To practice, use Simulation mode.';
 const KEY_ADVICE = 'Create a key with futures trading only. Never enable withdrawals, and restrict it to your IP address.';
 
 const EXECUTION_PROVIDERS = new Map<string, ExecutionProvider>();
@@ -59,12 +55,12 @@ registerExecutionProvider({
   id: BINANCE_EXECUTION_ID,
   name: 'Binance Futures',
   kind: 'standalone',
-  environments: [LIVE],
   credentialFields: [
     { id: 'apiKey', label: 'API key' },
     { id: 'apiSecret', label: 'API secret', secret: true },
   ],
   notes: [
+    REAL_FUNDS,
     KEY_ADVICE,
     'Portfolio Margin accounts are detected automatically. Their keys need "Enable Portfolio Margin Trading".',
     'TP/SL on a limit order is sent when the order fills. Keep this tab open until then.',
@@ -76,13 +72,13 @@ registerExecutionProvider({
   id: BITGET_EXECUTION_ID,
   name: 'Bitget Futures',
   kind: 'standalone',
-  environments: [DEMO, LIVE],
   credentialFields: [
     { id: 'apiKey', label: 'API key' },
     { id: 'apiSecret', label: 'API secret', secret: true },
     { id: 'passphrase', label: 'Passphrase', secret: true },
   ],
   notes: [
+    REAL_FUNDS,
     KEY_ADVICE,
     'Bitget needs the local server (npm run dev or npm run preview).',
     'Works with classic futures accounts, not with the Unified Trading Account.',

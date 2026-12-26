@@ -36,7 +36,7 @@ describe('BinanceExecution', () => {
 
   const connect = async () => {
     const exchange = installExchange(routes);
-    connection = await BinanceExecution.connect({ environment: 'live', credentials: { apiKey: 'key', apiSecret: SECRET } });
+    connection = await BinanceExecution.connect({ credentials: { apiKey: 'key', apiSecret: SECRET } });
     return exchange;
   };
   const settle = (ms = 200) => vi.advanceTimersByTimeAsync(ms);

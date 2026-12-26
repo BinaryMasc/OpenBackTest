@@ -62,7 +62,7 @@ describe('live panel with a standalone provider', () => {
     }));
     registerExecutionProvider({
       id: 'panel-test', name: 'Panel Test', kind: 'standalone', connect,
-      environments: [{ id: 'demo', label: 'Demo' }], credentialFields: [{ id: 'apiKey', label: 'API key' }], notes: ['Read me first'],
+      credentialFields: [{ id: 'apiKey', label: 'API key' }], notes: ['Read me first'],
     });
     useBacktestStore.setState({ mode: 'live', symbol: 'BTCUSDT', rawData: [], currentIndex: -1 });
     useExecutionStore.getState().selectProvider('panel-test');
@@ -75,7 +75,7 @@ describe('live panel with a standalone provider', () => {
 
   it('builds the sign-in form from the provider definition', async () => {
     await signIn();
-    expect(connect).toHaveBeenCalledWith({ environment: 'demo', credentials: { apiKey: 'key' } });
+    expect(connect).toHaveBeenCalledWith({ credentials: { apiKey: 'key' } });
     expect(screen.getByLabelText('Broker')).toBeDisabled();
   });
 

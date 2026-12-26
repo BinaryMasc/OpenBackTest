@@ -32,6 +32,7 @@ const MAX_BATCH = 50;
 /** Last traded price, the same trigger that the Binance adapter uses. */
 const TRIGGER_TYPE = 'fill_price';
 const PRIVATE_CHANNELS = ['orders', 'orders-algo', 'fill'];
+const STREAM_URL = 'wss://ws.bitget.com/v2/ws';
 
 interface SymbolConfig { posMode: string; marginMode: string }
 interface OrderResult { orderId?: string; clientOid?: string }
@@ -60,14 +61,13 @@ export class BitgetExecution extends ExchangeExecution {
   private readonly seenTrades = new Set<string>();
 
   private constructor(client: BitgetClient) {
-    const environment = client.isDemo ? 'demo' : 'live';
-    super({ id: `bitget-${environment}`, displayName: `Bitget Futures (${environment})` });
+    super({ id: BITGET_EXECUTION_ID, displayName: 'Bitget Futures' });
     this.client = client;
   }
 
-  static async connect({ credentials, environment }: ExecutionConnectOptions): Promise<ExecutionConnection> {
+  static async connect({ credentials }: ExecutionConnectOptions): Promise<ExecutionConnection> {
     const { apiKey, apiSecret, passphrase } = credentials;
-    const client = new BitgetClient({ apiKey, passphrase }, await createSigner(apiSecret), environment !== 'live');
+    const client = new BitgetClient({ apiKey, passphrase }, await createSigner(apiSecret));
     await client.syncClock();
     const connection = new BitgetExecution(client);
     try {
@@ -270,7 +270,7 @@ export class BitgetExecution extends ExchangeExecution {
   protected openPrivateStream() {
     const connectedAt = Date.now();
     return openReconnectingSocket({
-      url: () => this.getStreamUrl('private'),
+      url: () => `${STREAM_URL}/private`,
       heartbeat: HEARTBEAT,
       maxSilenceMs: MAX_SILENCE_MS,
       onOpen: send => {
@@ -306,7 +306,7 @@ export class BitgetExecution extends ExchangeExecution {
   protected openQuoteStream(contract: ExecutionInstrument, onQuote: (quote: ExecutionQuote | null) => void) {
     const { productType: instType, symbol: instId } = contract as BitgetInstrument;
     return openReconnectingSocket({
-      url: () => this.getStreamUrl('public'),
+      url: () => `${STREAM_URL}/public`,
       heartbeat: HEARTBEAT,
       maxSilenceMs: MAX_SILENCE_MS,
       onOpen: send => send(JSON.stringify({ op: 'subscribe', args: [{ instType, channel: 'ticker', instId }] })),
@@ -319,10 +319,6 @@ export class BitgetExecution extends ExchangeExecution {
         }
       },
     });
-  }
-
-  private getStreamUrl(scope: 'public' | 'private'): string {
-    return `wss://${this.client.isDemo ? 'wspap' : 'ws'}.bitget.com/v2/ws/${scope}`;
   }
 
   private contractParams({ symbol, productType, marginAsset }: BitgetInstrument) {

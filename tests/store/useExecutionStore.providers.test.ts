@@ -19,7 +19,7 @@ describe('standalone execution providers', () => {
   let emitStatus: (status: ExecutionStatus) => void;
   const connect = vi.fn<() => Promise<ExecutionConnection>>();
   const store = () => useExecutionStore.getState();
-  const signIn = () => store().connectProvider({ environment: 'demo', credentials: {} });
+  const signIn = () => store().connectProvider({ credentials: {} });
 
   beforeEach(() => {
     connection = {
@@ -39,7 +39,7 @@ describe('standalone execution providers', () => {
     };
     connect.mockReset().mockImplementation(async () => connection);
     registerExecutionProvider({
-      id: 'standalone', name: 'Standalone', kind: 'standalone', environments: [{ id: 'demo', label: 'Demo' }], credentialFields: [], notes: [], connect,
+      id: 'standalone', name: 'Standalone', kind: 'standalone', credentialFields: [], notes: [], connect,
     });
     store().selectProvider('standalone');
   });

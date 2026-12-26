@@ -5,9 +5,9 @@ import type { StandaloneExecutionProvider } from '../../services/executionRegist
 import { useExecutionStore } from '../../store/useExecutionStore';
 import { CARD, DANGER_BUTTON, FIELD, LABEL } from './styles';
 
-const getRecordId = (providerId: string, environment: string) => `execution:${providerId}:${environment}`;
+const getRecordId = (providerId: string) => `execution:${providerId}:live`;
 
-/** Sign-in form built from the provider's own fields, environments and notes. */
+/** Sign-in form built from the provider's own fields and notes. */
 export function CredentialConnection({ provider }: { provider: StandaloneExecutionProvider }) {
   const connection = useExecutionStore(state => state.connection);
   const isLoading = useExecutionStore(state => state.isLoading);
@@ -16,10 +16,9 @@ export function CredentialConnection({ provider }: { provider: StandaloneExecuti
   const disconnect = useExecutionStore(state => state.disconnect);
   const requestConfirmation = useExecutionStore(state => state.requestConfirmation);
 
-  const [environment, setEnvironment] = useState(provider.environments[0].id);
   const [credentials, setCredentials] = useState<Record<string, string>>({});
   const [remember, setRemember] = useState(false);
-  const recordId = getRecordId(provider.id, environment);
+  const recordId = getRecordId(provider.id);
 
   useEffect(() => {
     let isCurrent = true;
@@ -34,7 +33,7 @@ export function CredentialConnection({ provider }: { provider: StandaloneExecuti
   const connect = async (event: FormEvent) => {
     event.preventDefault();
     const trimmed = Object.fromEntries(provider.credentialFields.map(({ id }) => [id, (credentials[id] ?? '').trim()]));
-    if (!await connectProvider({ environment, credentials: trimmed })) return;
+    if (!await connectProvider({ credentials: trimmed })) return;
     if (remember) await saveCredentials(recordId, trimmed);
     else await clearCredentials(recordId);
   };
@@ -66,16 +65,6 @@ export function CredentialConnection({ provider }: { provider: StandaloneExecuti
 
   return (
     <form onSubmit={event => void connect(event)} className="space-y-3">
-      <div>
-        <label htmlFor="live-environment" className={LABEL}>Environment</label>
-        {provider.environments.length > 1 ? (
-          <select id="live-environment" value={environment} onChange={event => setEnvironment(event.target.value)} disabled={isLoading} className={FIELD}>
-            {provider.environments.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-          </select>
-        ) : (
-          <output id="live-environment" className="block text-xs text-slate-300">{provider.environments[0].label}</output>
-        )}
-      </div>
       {provider.credentialFields.map(field => (
         <div key={field.id}>
           <label htmlFor={`live-${field.id}`} className={LABEL}>{field.label}</label>
