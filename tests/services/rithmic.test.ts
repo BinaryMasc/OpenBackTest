@@ -276,3 +276,27 @@ describe('RithmicService', () => {
     expect(onStatusChange).toHaveBeenCalledWith('disconnected');
   });
 });
+
+it('streams trades for the subscribed symbol and infers missing aggressors from the tick', async () => {
+  vi.stubGlobal('WebSocket', FakeWebSocket);
+  try {
+    const connection = await RithmicService.connect({ credentials: { username: 'user', password: 'pass' } });
+    const socket = FakeWebSocket.lastInstance!;
+    const onTrades = vi.fn();
+    const subscription = connection.subscribeTrades!('ESU6.CME', onTrades);
+    expect(JSON.parse(socket.sent.at(-1)!)).toMatchObject({ type: 'tradeSubscribe', symbol: 'ESU6.CME' });
+    const send = (symbol: string, trades: object[]) => socket.onmessage?.({ data: JSON.stringify({ type: 'trades', symbol, trades }) } as MessageEvent<string>);
+    send('NQU6.CME', [{ time: 1, price: 1, size: 1, side: 'buy' }]);
+    expect(onTrades).not.toHaveBeenCalled();
+    send('ESU6.CME', [
+      { time: 1, price: 10, size: 1, side: 'sell' }, { time: 2, price: 10, size: 1, side: null },
+      { time: 3, price: 11, size: 1, side: null }, { time: 4, price: 10.5, size: 1 },
+    ]);
+    expect(onTrades.mock.calls[0][0].map((trade: { side: string }) => trade.side)).toEqual(['sell', 'sell', 'buy', 'sell']);
+    subscription.close();
+    expect(JSON.parse(socket.sent.at(-1)!)).toEqual({ type: 'tradeUnsubscribe', symbol: 'ESU6.CME' });
+    connection.close();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

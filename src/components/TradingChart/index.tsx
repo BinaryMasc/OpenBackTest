@@ -405,6 +405,10 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
               const definition = getCustomIndicator(instance.name);
               if (!definition?.compatibility) return undefined;
               if (!supportsIndicator(definition, indicatorContext)) return definition.compatibility.message;
+              if (instance.visible && definition.compatibility.orderFlow) {
+                const flow = indicators.orderFlow;
+                return flow ? `${flow.sourceName} trades · ${flow.status}` : 'Loading trades…';
+              }
               if (instance.visible && definition.compatibility.levelFeed) {
                 const snapshot = indicators.snapshots?.[instance.name];
                 if (!snapshot) return 'Loading levels…';

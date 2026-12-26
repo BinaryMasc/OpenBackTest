@@ -18,6 +18,7 @@ import {
 import { getCustomIndicator, getIndicatorEngineName } from '../lib/chart/customIndicators';
 import type { IndicatorLevel } from '../services/indicatorLevels';
 import { useIndicatorFeeds } from './useIndicatorFeeds';
+import { useOrderFlow } from './useOrderFlow';
 import { resolveIndicatorSettings, supportsIndicator, type IndicatorContext } from '../lib/chart/indicatorDefinition';
 import { hexToRgba, isOscillatorIndicator } from '../lib/chart/utils';
 import { useProjectionMargin } from './useProjectionMargin';
@@ -433,6 +434,7 @@ export function useIndicators(
   // for instances hydrated for the current chart, and keep snapshots out of persistence.
   const activeContext = chartReady && dataReady && hydratedKey === persistenceKey ? context : undefined;
   const snapshots = useIndicatorFeeds(instances, activeContext);
+  const orderFlow = useOrderFlow(chartRef, instances, activeContext);
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart || instances !== instancesRef.current) return;
@@ -448,9 +450,13 @@ export function useIndicators(
           levels: selectedLevels(instance, snapshot?.levels) ?? [],
           heatmap: snapshot?.heatmap,
         } }),
+        ...(definition.compatibility.orderFlow && { extendData: {
+          color: instance.color, opacity: instance.opacity, settings: instance.settings,
+          book: visible ? orderFlow?.book : undefined,
+        } }),
       }, getIndicatorPane(instance));
     }
-  }, [activeContext, chartRef, instances, snapshots]);
+  }, [activeContext, chartRef, instances, orderFlow?.book, snapshots]);
 
   useProjectionMargin(chartRef, instances, timeframe);
 
@@ -459,6 +465,7 @@ export function useIndicators(
   return {
     instances,
     snapshots,
+    orderFlow,
     levelsFor: (instance: IndicatorInstance) => selectedLevels(instance, snapshots?.[instance.name]?.levels),
     addIndicator,
     removeIndicator,

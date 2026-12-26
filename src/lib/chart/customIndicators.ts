@@ -11,6 +11,8 @@ import { marketStructure } from './indicators/marketStructure';
 import { htfCandle } from './indicators/htfCandle';
 import { liquiditySweeps } from './indicators/liquiditySweeps';
 
+import { bigTrades } from './indicators/bigTrades';
+import { footprint } from './indicators/footprint';
 import { bitcoinGex, stopLiquidity } from './indicators/liveLevels';
 
 const profileParameters = [{ label: 'Rows' }, { label: 'Width %' }, { label: 'Value area %' }];
@@ -37,6 +39,8 @@ const definitions: CustomIndicatorDefinition[] = [
   htfCandle,
   bitcoinGex,
   stopLiquidity,
+  footprint,
+  bigTrades,
 ];
 
 const byName = new Map(definitions.map(definition => [definition.template.name, definition]));

@@ -367,6 +367,9 @@ sealed class RapiSession
         });
     private readonly CandleBuffer candleBuffer = new();
     private readonly HashSet<string> subscriptions = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object tradeGate = new();
+    private readonly HashSet<string> tradeSubscriptions = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, List<object>> pendingTrades = new(StringComparer.OrdinalIgnoreCase);
     private Assembly? assembly;
     private object? engine;
     // Keep the managed callback instance alive for the entire RAPI+ session.
@@ -591,6 +594,22 @@ sealed class RapiSession
                 var unsubscribeSymbol = ParseSymbol(ReadString(message, "symbol"));
                 Invoke(engine!, "unsubscribe", unsubscribeSymbol.Exchange, unsubscribeSymbol.Symbol);
                 subscriptions.Remove(Qualify(unsubscribeSymbol.Symbol, unsubscribeSymbol.Exchange));
+                break;
+            case "tradeSubscribe":
+                var tradeSymbol = ParseSymbol(ReadString(message, "symbol"));
+                EnsureSubscribed(tradeSymbol.Exchange, tradeSymbol.Symbol);
+                lock (tradeGate) tradeSubscriptions.Add(Qualify(tradeSymbol.Symbol, tradeSymbol.Exchange));
+                await SendAsync(new { type = "tradesSubscribed", requestId });
+                break;
+            case "tradeUnsubscribe":
+                // The candle stream owns the underlying print subscription.
+                var tradeUnsubscribeSymbol = ParseSymbol(ReadString(message, "symbol"));
+                lock (tradeGate)
+                {
+                    var tradeKey = Qualify(tradeUnsubscribeSymbol.Symbol, tradeUnsubscribeSymbol.Exchange);
+                    tradeSubscriptions.Remove(tradeKey);
+                    pendingTrades.Remove(tradeKey);
+                }
                 break;
             case "history":
                 var historySymbol = ParseSymbol(ReadString(message, "symbol"));
@@ -1503,8 +1522,42 @@ sealed class RapiSession
 
         var candle = candleBuffer.Add(symbol, exchange, price, size, timestamp);
         var callbackType = ReadString(info, "CallbackType") ?? string.Empty;
-        if (!callbackType.Contains("History", StringComparison.OrdinalIgnoreCase) && ShouldPublishCandle(candle))
+        if (callbackType.Contains("History", StringComparison.OrdinalIgnoreCase)) return;
+        QueueTrade(info, Qualify(symbol, exchange), price, size, timestamp);
+        if (ShouldPublishCandle(candle))
             _ = SendAsync(new { type = "candle", candle });
+    }
+
+    /// <summary>Batches prints so a fast market does not send one message per trade.</summary>
+    private void QueueTrade(object info, string symbol, double price, long size, long seconds)
+    {
+        var aggressor = ReadString(info, "AggressorSide") ?? string.Empty;
+        var side = aggressor.StartsWith("B", StringComparison.OrdinalIgnoreCase) ? "buy"
+            : aggressor.StartsWith("S", StringComparison.OrdinalIgnoreCase) ? "sell"
+            : null;
+        var trade = new { time = seconds * 1000 + ReadLong(info, "Usecs") / 1000, price, size, side };
+        lock (tradeGate)
+        {
+            if (!tradeSubscriptions.Contains(symbol)) return;
+            if (pendingTrades.TryGetValue(symbol, out var pending))
+            {
+                pending.Add(trade);
+                return;
+            }
+            pendingTrades[symbol] = new List<object> { trade };
+        }
+        _ = FlushTradesAsync(symbol);
+    }
+
+    private async Task FlushTradesAsync(string symbol)
+    {
+        await Task.Delay(100);
+        List<object>? trades;
+        lock (tradeGate)
+        {
+            if (!pendingTrades.Remove(symbol, out trades)) return;
+        }
+        await SendAsync(new { type = "trades", symbol, trades });
     }
 
     private void ProcessBar(object info)

@@ -7,6 +7,7 @@ import type {
   OrderRequest,
   OrderUpdate,
 } from './execution';
+import type { Trade } from './orderFlow';
 import type {
   MarketDataConnection,
   MarketDataConnectionOptions,
@@ -31,6 +32,9 @@ export interface RithmicCredentials {
   gatewayUrl?: string;
 }
 
+/** The gateway leaves the side out when the exchange does not report an aggressor. */
+type GatewayTrade = Omit<Trade, 'side'> & { side?: Trade['side'] | null };
+
 interface GatewayMessage {
   type: string;
   requestId?: string;
@@ -38,6 +42,8 @@ interface GatewayMessage {
   symbols?: MarketSymbol[];
   candles?: Candle[];
   candle?: Candle;
+  symbol?: string;
+  trades?: GatewayTrade[];
   accounts?: ExecutionAccount[];
   state?: ExecutionAccountState;
   update?: OrderUpdate;
@@ -85,6 +91,7 @@ class RithmicGatewayConnection implements MarketDataConnection, ExecutionConnect
   private readonly socket: WebSocket;
   private readonly symbols: MarketSymbol[];
   private readonly candleHandlers = new Set<(candle: Candle) => void>();
+  private readonly tradeHandlers = new Map<string, Set<(trades: GatewayTrade[]) => void>>();
   private readonly statusHandlers = new Set<(status: MarketDataConnectionStatus) => void>();
   private readonly pendingCandles = new Map<string, Candle>();
   private readonly candleFlushTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -105,6 +112,11 @@ class RithmicGatewayConnection implements MarketDataConnection, ExecutionConnect
       const message = JSON.parse(String(event.data)) as GatewayMessage;
       if (message.type === 'candle' && message.candle) {
         this.queueCandle(message.candle);
+        return;
+      }
+
+      if (message.type === 'trades' && message.symbol && message.trades) {
+        this.tradeHandlers.get(message.symbol)?.forEach(handler => handler(message.trades!));
         return;
       }
 
@@ -258,6 +270,37 @@ class RithmicGatewayConnection implements MarketDataConnection, ExecutionConnect
     };
   };
 
+  subscribeTrades = (
+    symbol: string,
+    onTrades: (trades: Trade[]) => void,
+    onError?: (error: Error) => void
+  ): MarketDataSubscription => {
+    let last: Trade | undefined;
+    const handler = (trades: GatewayTrade[]) => onTrades(trades.map(trade => {
+      // Without an aggressor, an uptick counts as a buy and a downtick as a sell.
+      const tickSide = !last || trade.price === last.price ? last?.side ?? 'buy' : trade.price > last.price ? 'buy' : 'sell';
+      last = { ...trade, side: trade.side ?? tickSide };
+      return last;
+    }));
+    const handlers = this.tradeHandlers.get(symbol) ?? new Set();
+    this.tradeHandlers.set(symbol, handlers);
+    handlers.add(handler);
+    if (handlers.size === 1) {
+      this.request({ type: 'tradeSubscribe', symbol })
+        .catch(error => onError?.(error instanceof Error ? error : new Error('Rithmic trades unavailable')));
+    }
+    return {
+      close: () => {
+        handlers.delete(handler);
+        if (handlers.size || this.tradeHandlers.get(symbol) !== handlers) return;
+        this.tradeHandlers.delete(symbol);
+        if (this.socket.readyState === WebSocket.OPEN) {
+          this.socket.send(JSON.stringify({ type: 'tradeUnsubscribe', symbol }));
+        }
+      }
+    };
+  };
+
   subscribeStatus = (onStatusChange: (status: MarketDataConnectionStatus) => void): MarketDataSubscription => {
     this.statusHandlers.add(onStatusChange);
     return { close: () => this.statusHandlers.delete(onStatusChange) };
@@ -344,6 +387,7 @@ class RithmicGatewayConnection implements MarketDataConnection, ExecutionConnect
     this.accountHandlers.clear();
     this.orderHandlers.clear();
     this.fillHandlers.clear();
+    this.tradeHandlers.clear();
     this.statusHandlers.clear();
     this.socket.close();
   };

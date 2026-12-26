@@ -2,6 +2,7 @@ import type { IndicatorTemplate } from 'klinecharts';
 import type { IndicatorInstance } from '../../types/indicatorTypes';
 
 import type { IndicatorLevel, LevelFeed } from '../../services/indicatorLevels';
+import { findOrderFlowSource } from '../../services/orderFlowRegistry';
 import type { MarketSymbol, Timeframe } from '../../types';
 
 type SettingField = {
@@ -33,6 +34,8 @@ export interface IndicatorContext {
 interface IndicatorCompatibility {
   message: string;
   levelFeed?: LevelFeed;
+  /** Requires a registered OrderFlowSource that supports the instrument. */
+  orderFlow?: boolean;
   sourceIds?: string[];
   symbols?: string[];
   matchesSymbol?: (symbol: string) => boolean;
@@ -42,7 +45,8 @@ interface IndicatorCompatibility {
 export function supportsIndicator(definition?: CustomIndicatorDefinition, context?: IndicatorContext) {
   const rule = definition?.compatibility;
   if (!rule) return true;
-  if (!context || (rule.levelFeed && !context.liveEdge)) return false;
+  if (!context || ((rule.levelFeed || rule.orderFlow) && !context.liveEdge)) return false;
+  if (rule.orderFlow && !findOrderFlowSource(context)) return false;
   return (!rule.sourceIds || (context.sourceId !== null && rule.sourceIds.includes(context.sourceId)))
     && (!rule.symbols || rule.symbols.includes(context.symbol.trim().toUpperCase()))
     && (!rule.matchesSymbol || rule.matchesSymbol(context.symbol))

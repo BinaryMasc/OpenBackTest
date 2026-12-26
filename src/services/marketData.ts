@@ -1,5 +1,6 @@
 import type { Candle, MarketSymbol } from '../types';
 import type { ExecutionConnection } from './execution';
+import type { Trade } from './orderFlow';
 
 export interface MarketDataSubscription {
   close: () => void;
@@ -34,6 +35,12 @@ export interface MarketDataConnection {
     symbol: string,
     interval: string,
     onCandle: (candle: Candle) => void
+  ) => MarketDataSubscription;
+  /** Optional individual trades for order-flow indicators. */
+  subscribeTrades?: (
+    symbol: string,
+    onTrades: (trades: Trade[]) => void,
+    onError?: (error: Error) => void
   ) => MarketDataSubscription;
   /**
    * Optional transport-level status notifications. Polling providers do not
