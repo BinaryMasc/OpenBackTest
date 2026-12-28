@@ -60,7 +60,7 @@ export async function requestExchange<T>(
     return { ok: response.ok, status: response.status, data: parseExchangeJson<T>(text) };
   } catch {
     throw new ExchangeError(url.includes(EXCHANGE_PROXY_PATH)
-      ? `${exchange} needs the local proxy, which did not answer. Run OpenBackTest with "npm run dev" or "npm run preview".`
+      ? `${exchange} needs the local proxy, which did not answer. Run TradeWorkspace with "npm run dev" or "npm run preview".`
       : `${exchange} returned an unexpected response (HTTP ${response.status}).`);
   }
 }

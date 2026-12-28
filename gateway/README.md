@@ -1,6 +1,6 @@
-# OpenBackTest Rithmic gateway
+# TradeWorkspace Rithmic gateway
 
-This is a local WebSocket gateway for OpenBackTest's Rithmic data and live
+This is a local WebSocket gateway for TradeWorkspace's Rithmic data and live
 account modes. It uses the native RAPI+ .NET assembly, matching the runtime
 path used by Quantower's Rithmic connector.
 

@@ -13,7 +13,7 @@ const exchangeProxy = Object.fromEntries(
 
 // https://vite.dev/config/
 export default defineConfig({
-  base: '/OpenBackTest/',
+  base: '/TradeWorkspace/',
   plugins: [react(), tailwindcss()],
   server: { proxy: exchangeProxy },
   preview: { proxy: exchangeProxy },

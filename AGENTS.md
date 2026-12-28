@@ -1,6 +1,6 @@
-# OpenBackTest contributor guide
+# TradeWorkspace contributor guide
 
-These instructions apply throughout the repository. OpenBackTest is a React, TypeScript, and Vite app for manual backtesting. CSV playback and simulated trading run in the browser. Binance supplies market data directly. Live orders go to Binance or Bitget futures from the browser, or to Rithmic, whose market data and execution use a local .NET 8 WebSocket gateway.
+These instructions apply throughout the repository. TradeWorkspace is a React, TypeScript, and Vite app for manual backtesting. CSV playback and simulated trading run in the browser. Binance supplies market data directly. Live orders go to Binance or Bitget futures from the browser, or to Rithmic, whose market data and execution use a local .NET 8 WebSocket gateway.
 
 ## Run and verify changes
 
@@ -8,7 +8,7 @@ Run these commands from the repository root. On a fresh checkout, use `npm ci` t
 
 | Command | Purpose |
 | --- | --- |
-| `npm run dev` | Start the Vite app and open the printed URL under `/OpenBackTest/`. |
+| `npm run dev` | Start the Vite app and open the printed URL under `/TradeWorkspace/`. |
 | `npm test -- --run tests/utils/series.test.ts` | Run one test file once. Substitute the file covering your change. |
 | `npm test -- --run` | Run the full Vitest suite once. Use `npm test` for local watch mode. |
 | `npm run coverage` | Run the suite with V8 coverage and generate an HTML report in `coverage/`. |

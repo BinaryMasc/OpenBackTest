@@ -1,8 +1,8 @@
-# <img src="./public/icon.png" width="48" align="center" /> OpenBackTest
+# <img src="./public/icon.png" width="48" align="center" /> TradeWorkspace
 
-[Open in browser](https://binarymasc.github.io/OpenBackTest/)
+[Open in browser](https://binarymasc.github.io/TradeWorkspace/)
 
-OpenBackTest is an open-source browser tool for technical analysis and manual backtesting. Use it to study live charts or replay historical candles to test a trading strategy.
+TradeWorkspace (formerly **OpenBackTest**) is an open-source browser tool for technical analysis and manual backtesting. Use it to study live charts or replay historical candles to test a trading strategy.
 
 ![BTCUSDT hourly chart with market structure labels, volume profiles, three projected daily candles, and MACD](./public/btcusdt-analysis-demo.png)
 
@@ -66,13 +66,13 @@ npm run dev
 
 ### Rithmic market data and live account
 
-OpenBackTest includes a Rithmic provider for the Phidias paper-trading profile
+TradeWorkspace includes a Rithmic provider for the Phidias paper-trading profile
 (Rithmic Paper Trading / Chicago Area). The Live Trade mode shows broker
 account statistics and can route market orders, cancel orders, and flatten a
 position through the local .NET RAPI+ gateway. See
 [`gateway/README.md`](gateway/README.md) for setup and live-mode precautions.
 
-Start the gateway, start OpenBackTest, then choose **Connect with Rithmic
+Start the gateway, start TradeWorkspace, then choose **Connect with Rithmic
 credentials** in the data controls. Credentials are entered in the browser and
 forwarded only to the local gateway; they are not part of the repository.
 

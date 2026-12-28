@@ -24,7 +24,7 @@ var port = int.TryParse(Environment.GetEnvironmentVariable("RITHMIC_GATEWAY_PORT
 using var listener = new HttpListener();
 listener.Prefixes.Add($"http://{host}:{port}/");
 listener.Start();
-Console.WriteLine($"OpenBackTest Rithmic RAPI+ gateway listening on http://{host}:{port}/");
+Console.WriteLine($"TradeWorkspace Rithmic RAPI+ gateway listening on http://{host}:{port}/");
 
 while (true)
 {

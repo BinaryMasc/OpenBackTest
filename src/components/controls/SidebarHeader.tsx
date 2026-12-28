@@ -4,7 +4,7 @@ export function SidebarHeader() {
     <div className="flex min-h-10 items-center">
       <img src={`${import.meta.env.BASE_URL}icon.png`} alt="" className="hidden size-10 object-contain md:block" />
       <h1 className="font-mono text-xl font-bold leading-none tracking-tight text-slate-50 md:text-2xl">
-        OpenBackTest
+        TradeWorkspace
       </h1>
     </div>
 
@@ -14,7 +14,7 @@ export function SidebarHeader() {
       </p>
 
       <a
-        href="https://github.com/BinaryMasc/OpenBackTest"
+        href="https://github.com/BinaryMasc/TradeWorkspace"
         target="_blank"
         rel="noopener noreferrer"
         className="group flex items-center gap-1.5 rounded-md border border-dark-700/50 bg-dark-900/50 px-2 py-0.5 text-[11px] font-medium text-slate-400 transition-all duration-200 hover:border-emerald-500/30 hover:bg-dark-900 hover:text-emerald-400"
