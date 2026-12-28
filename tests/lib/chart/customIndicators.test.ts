@@ -1,3 +1,4 @@
+import { ANCHORED_VWAP_INDICATOR, OPEN_RANGE_END, getIndexRange } from '../../../src/lib/chart/indicators/anchoredVWAP';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerIndicator, IndicatorSeries } from 'klinecharts';
 import { registerCustomIndicators } from '../../../src/lib/chart/customIndicators';
@@ -169,6 +170,19 @@ describe('additional custom indicators', () => {
       { value: 2.75 },
     ]);
   });
+});
+
+it('extends an open VWAP, keeps its anchor on higher timeframes, and waits for playback to reach it', () => {
+  const bar = (timestamp: number) => ({ timestamp, high: 3, low: 1, close: 2, volume: 1 });
+  const bars = [0, 60, 120, 180].map(bar);
+  expect(getIndexRange(bars, [60, OPEN_RANGE_END])).toEqual([1, 3]);
+  expect(getIndexRange([...bars, bar(240)], [60, OPEN_RANGE_END])).toEqual([1, 4]);
+  // An anchor inside a bar starts at that bar.
+  expect(getIndexRange(bars, [90, 130])).toEqual([1, 2]);
+  expect(getIndexRange(bars, [239, OPEN_RANGE_END])).toEqual([3, 3]);
+  // Playback rewound to before the anchor.
+  expect(ANCHORED_VWAP_INDICATOR.calc(bars as never, { calcParams: [240, OPEN_RANGE_END] } as never))
+    .toEqual(bars.map(() => ({ value: null })));
 });
 
 it('draws stops as bars sized by notional and keeps them off historical views', () => {

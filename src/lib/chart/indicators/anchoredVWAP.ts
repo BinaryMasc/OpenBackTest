@@ -4,6 +4,9 @@ export interface AnchoredVwapValue {
   value: number | null;
 }
 
+/** End of a range that keeps extending to the latest bar. Finite, so it survives JSON and range sorting. */
+export const OPEN_RANGE_END = Number.MAX_SAFE_INTEGER;
+
 /** The selected range is supplied as [startTimestamp, endTimestamp]. */
 export const ANCHORED_VWAP_DEFAULT_PARAMS = [] as const;
 
@@ -22,18 +25,42 @@ function getTimestampRange(dataList: { timestamp: number }[], params: unknown[])
   return [dataList[startIndex]?.timestamp ?? end, end];
 }
 
+/** Shortest gap between the latest bars, so a session break does not count as the interval. */
+function getBarInterval(dataList: { timestamp: number }[]): number {
+  let interval = Infinity;
+  for (let index = Math.max(1, dataList.length - 5); index < dataList.length; index += 1) {
+    interval = Math.min(interval, dataList[index].timestamp - dataList[index - 1].timestamp);
+  }
+  return Number.isFinite(interval) ? interval : 0;
+}
+
+/** Index of the last bar that opened at or before `timestamp`, or -1. */
+function findBarIndex(dataList: { timestamp: number }[], timestamp: number): number {
+  let low = 0;
+  let high = dataList.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (dataList[middle].timestamp <= timestamp) low = middle + 1;
+    else high = middle;
+  }
+  return low - 1;
+}
+
+/**
+ * Inclusive bar range. It starts at the bar that contains the anchor, so the
+ * anchor stays in place on higher timeframes. The range is empty (end < start)
+ * while playback has not reached the anchor yet.
+ */
 function getIndexRange(dataList: { timestamp: number }[], params: unknown[]): [number, number] {
   const [startTimestamp, endTimestamp] = getTimestampRange(dataList, params);
-  let start = dataList.findIndex(candle => candle.timestamp >= startTimestamp);
-  if (start < 0) start = 0;
-  let end = -1;
-  for (let index = dataList.length - 1; index >= start; index -= 1) {
-    if (dataList[index].timestamp <= endTimestamp) {
-      end = index;
-      break;
-    }
+  const last = dataList.length - 1;
+  if (last < 0) return [0, -1];
+  const lastTimestamp = dataList[last].timestamp;
+  if (startTimestamp > lastTimestamp && startTimestamp >= lastTimestamp + getBarInterval(dataList)) {
+    return [last + 1, last];
   }
-  return [start, end < start ? start : end];
+  const start = Math.max(0, findBarIndex(dataList, startTimestamp));
+  return [start, Math.max(start, findBarIndex(dataList, endTimestamp))];
 }
 
 /** VWAP recalculated from the range selected by its chart overlay. */

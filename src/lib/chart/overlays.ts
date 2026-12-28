@@ -1,6 +1,7 @@
 import { registerOverlay } from 'klinecharts';
 import type { Chart, Overlay, OverlayFigure, OverlayCreateFiguresCallbackParams } from 'klinecharts';
 import { hexToRgba } from './utils';
+import { OPEN_RANGE_END } from './indicators/anchoredVWAP';
 
 const OVERLAY_LABEL_BACKGROUND = '#0f172a';
 const OVERLAY_LABEL_TEXT = '#f8fafc';
@@ -15,14 +16,31 @@ export function isAnchoredIndicator(name: string): name is AnchoredIndicatorName
 }
 
 export function getAnchoredRangeLabel(name: AnchoredIndicatorName): string {
-  return name === 'AVWAP' ? 'Anchored VWAP range' : 'Anchored Volume Profile range';
+  return name === 'AVWAP' ? 'VWAP' : 'VP';
 }
 
-/** Ordered [start, end] timestamps of a two-point range overlay. */
-export function getOverlayTimestampRange(overlay: Pick<Overlay, 'points'>): [number, number] | null {
+/** State an anchored range overlay needs to draw itself. */
+export interface AnchoredRangeData {
+  label?: string;
+  color?: string;
+  /** The range follows the latest bar, so only its start is drawn and draggable. */
+  openEnd?: boolean;
+  hovered?: boolean;
+  selected?: boolean;
+  editing?: boolean;
+}
+
+export type AnchoredRangePart = 'start' | 'end' | 'move';
+
+/** Ordered [start, end] timestamps of a range overlay. A lone or open anchor runs to the latest bar. */
+export function getOverlayTimestampRange(overlay: Pick<Overlay, 'points'> & { extendData?: unknown }): [number, number] | null {
   const first = overlay.points?.[0]?.timestamp;
   const second = overlay.points?.[1]?.timestamp;
-  if (!isFiniteNumber(first) || !isFiniteNumber(second)) return null;
+  if (!isFiniteNumber(first)) return null;
+  if (overlay.points.length === 1 || (overlay.extendData as AnchoredRangeData | undefined)?.openEnd) {
+    return [first, OPEN_RANGE_END];
+  }
+  if (!isFiniteNumber(second)) return null;
   return [Math.min(first, second), Math.max(first, second)];
 }
 
@@ -32,21 +50,6 @@ export function patchOverlayExtendData(chart: Chart, overlay: Pick<Overlay, 'id'
     ? overlay.extendData as Record<string, unknown>
     : {};
   chart.overrideOverlay({ id: overlay.id, extendData: { ...current, ...patch } });
-}
-
-/**
- * Snaps a dragged anchored range to existing candles, reports the new range
- * and keeps its handles visible while it stays selected.
- */
-export function commitAnchoredRangeMove(
-  chart: Chart,
-  overlay: Overlay,
-  onRangeChanged: (overlay: Overlay, startTimestamp: number, endTimestamp: number) => void,
-): void {
-  const clamped = clampAnchoredRangeToData(chart, overlay);
-  const range = getOverlayTimestampRange(clamped);
-  if (range) onRangeChanged(clamped, range[0], range[1]);
-  patchOverlayExtendData(chart, clamped, { showHandles: true });
 }
 
 export function getAnchoredIndicatorForRangeOverlay(name: string): AnchoredIndicatorName | null {
@@ -65,9 +68,10 @@ export function isAnchoredRangeOverlay(name: string): boolean {
   return getAnchoredIndicatorForRangeOverlay(name) !== null;
 }
 
+/** Snaps a newly drawn range to existing candles. */
 export function clampAnchoredRangeToData(chart: Chart, overlay: Overlay): Overlay {
   const dataList = chart.getDataList();
-  if (dataList.length === 0 || overlay.points.length < 2) return overlay;
+  if (dataList.length === 0 || overlay.points.length === 0) return overlay;
 
   const lastIndex = dataList.length - 1;
   const pointIndexes = overlay.points.map(point => {
@@ -122,56 +126,81 @@ function formatTradePrice(value: number, precision: number): string {
   return value.toFixed(Math.max(0, precision));
 }
 
-export function registerCustomOverlays(): void {
-  const registerRangeOverlay = (name: string, color: string) => {
-    registerOverlay({
-      name,
-      totalStep: 3,
-      needDefaultPointFigure: true,
-      needDefaultXAxisFigure: true,
-      needDefaultYAxisFigure: false,
-      createPointFigures: ({ coordinates, bounding, overlay }: OverlayCreateFiguresCallbackParams): OverlayFigure[] => {
-        if (coordinates.length < 2) return [];
-        const left = Math.min(coordinates[0].x, coordinates[1].x);
-        const right = Math.max(coordinates[0].x, coordinates[1].x);
-        const top = bounding.top ?? 0;
-        const bottom = bounding.bottom ?? bounding.height ?? top;
-        const data = overlay.extendData as { color?: string; showHandles?: boolean } | undefined;
-        const accent = data?.color ?? color;
-        const handleColor = data?.showHandles ? accent : 'transparent';
-        return [
-          {
-            type: 'polygon',
-            attrs: { coordinates: [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }] },
-            styles: { style: 'stroke_fill', color: hexToRgba(accent, 0.12), borderColor: accent, borderSize: 1 },
-          },
-          {
-            type: 'line',
-            attrs: { coordinates: [{ x: left, y: top }, { x: left, y: bottom }] },
-            styles: { color: accent, style: 'dashed', dashedValue: [4, 4], size: 1 },
-          },
-          {
-            type: 'line',
-            attrs: { coordinates: [{ x: right, y: top }, { x: right, y: bottom }] },
-            styles: { color: accent, style: 'dashed', dashedValue: [4, 4], size: 1 },
-          },
-          {
-            type: 'circle',
-            attrs: { x: coordinates[0].x, y: coordinates[0].y, r: 5 },
-            styles: { color: handleColor, style: 'stroke_fill', borderColor: handleColor, borderSize: 1 },
-          },
-          {
-            type: 'circle',
-            attrs: { x: coordinates[1].x, y: coordinates[1].y, r: 5 },
-            styles: { color: handleColor, style: 'stroke_fill', borderColor: handleColor, borderSize: 1 },
-          },
-        ];
-      },
-    });
-  };
+const RANGE_HIT_HALF_WIDTH = 6;
 
-  registerRangeOverlay(ANCHORED_VWAP_RANGE_OVERLAY, '#2196F3');
-  registerRangeOverlay(ANCHORED_VOLUME_PROFILE_RANGE_OVERLAY, '#FF9800');
+/**
+ * Draws the edges of an anchored range and a tag at its start. Only the edges
+ * and the tag take pointer events, so the chart can be panned through the range.
+ */
+function createAnchoredRangeFigures(
+  { coordinates, bounding, overlay }: OverlayCreateFiguresCallbackParams,
+  defaultLabel: string,
+  defaultColor: string,
+): OverlayFigure[] {
+  if (coordinates.length === 0) return [];
+  const data = (overlay.extendData ?? {}) as AnchoredRangeData;
+  const accent = data.color ?? defaultColor;
+  const active = !!(data.hovered || data.selected || data.editing);
+  const top = 0;
+  const bottom = bounding.height;
+  const hasEnd = coordinates.length > 1 && !data.openEnd;
+  const left = hasEnd ? Math.min(coordinates[0].x, coordinates[1].x) : coordinates[0].x;
+  const right = hasEnd ? Math.max(coordinates[0].x, coordinates[1].x) : left;
+  const figures: OverlayFigure[] = [];
+
+  if (hasEnd && active) {
+    figures.push({
+      type: 'polygon',
+      ignoreEvent: true,
+      attrs: { coordinates: [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }] },
+      styles: { style: 'fill', color: hexToRgba(accent, 0.08) },
+    });
+  }
+
+  const edges: [AnchoredRangePart, number][] = hasEnd ? [['start', left], ['end', right]] : [['start', left]];
+  for (const [part, x] of edges) {
+    figures.push({
+      type: 'line',
+      ignoreEvent: true,
+      attrs: { coordinates: [{ x, y: top }, { x, y: bottom }] },
+      styles: { color: hexToRgba(accent, active ? 1 : 0.45), style: 'dashed', dashedValue: [4, 4], size: active ? 2 : 1 },
+    }, {
+      // A thin line is hard to grab, so an invisible strip around it takes the pointer.
+      key: part,
+      type: 'polygon',
+      attrs: {
+        coordinates: [
+          { x: x - RANGE_HIT_HALF_WIDTH, y: top }, { x: x + RANGE_HIT_HALF_WIDTH, y: top },
+          { x: x + RANGE_HIT_HALF_WIDTH, y: bottom }, { x: x - RANGE_HIT_HALF_WIDTH, y: bottom },
+        ],
+      },
+      styles: { style: 'fill', color: 'transparent' },
+    });
+  }
+
+  figures.push({
+    key: 'move',
+    type: 'text',
+    attrs: { x: left, y: bottom - 6, text: data.label ?? defaultLabel, align: 'left', baseline: 'bottom' },
+    styles: { ...highContrastLabelStyles(accent, 11), family: '"Fira Sans", sans-serif' },
+  });
+  return figures;
+}
+
+export function registerCustomOverlays(): void {
+  registerOverlay({
+    name: ANCHORED_VWAP_RANGE_OVERLAY,
+    // One click places the anchor. Sessions with a fixed end still supply two points.
+    totalStep: 2,
+    needDefaultXAxisFigure: true,
+    createPointFigures: params => createAnchoredRangeFigures(params, 'VWAP', '#2196F3'),
+  });
+  registerOverlay({
+    name: ANCHORED_VOLUME_PROFILE_RANGE_OVERLAY,
+    totalStep: 3,
+    needDefaultXAxisFigure: true,
+    createPointFigures: params => createAnchoredRangeFigures(params, 'VP', '#FF9800'),
+  });
 
   registerOverlay({
     name: 'rect',

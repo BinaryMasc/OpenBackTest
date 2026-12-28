@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerOverlay } from 'klinecharts';
-import { clampAnchoredRangeToData, registerCustomOverlays } from '../../../src/lib/chart/overlays';
+import { OPEN_RANGE_END } from '../../../src/lib/chart/indicators/anchoredVWAP';
+import { clampAnchoredRangeToData, getOverlayTimestampRange, registerCustomOverlays } from '../../../src/lib/chart/overlays';
 
 vi.mock('klinecharts', () => ({
   registerOverlay: vi.fn(),
@@ -8,6 +9,8 @@ vi.mock('klinecharts', () => ({
 
 type Point = { x: number; y: number; value?: number; dataIndex?: number };
 type Figure = {
+  key?: string;
+  ignoreEvent?: boolean;
   type: string;
   attrs: Record<string, unknown>;
   styles?: Record<string, unknown>;
@@ -53,34 +56,37 @@ describe('custom overlay renderers', () => {
     expect(configFor('pencil').totalStep).toBe(1);
     expect(configFor('measurement').totalStep).toBe(3);
     expect(configFor('trade').totalStep).toBe(4);
-    expect(configFor('anchoredVWAPRange').totalStep).toBe(3);
+    expect(configFor('anchoredVWAPRange').totalStep).toBe(2);
     expect(configFor('anchoredVolumeProfileRange').totalStep).toBe(3);
   });
 
-  it('draws anchored indicator ranges across the chart width', () => {
-    const config = configFor('anchoredVWAPRange');
-    const figures = config.createPointFigures({
-      coordinates: [point(20, 80), point(120, 140)],
-      bounding: { width: 640, top: 0, bottom: 400 },
-      overlay: { extendData: { label: 'Selected VWAP range', color: '#00ff00' } },
+  it('takes pointer events only on the edges and the tag of an anchored range', () => {
+    const draw = (extendData: object, coordinates = [point(20, 80), point(120, 140)]) =>
+      configFor('anchoredVolumeProfileRange').createPointFigures({
+        coordinates, bounding: { width: 640, height: 400 }, overlay: { extendData },
+      });
+    const interactive = (figures: Figure[]) => figures.filter(figure => !figure.ignoreEvent).map(figure => figure.key);
+
+    const idle = draw({ color: '#00ff00' });
+    expect(interactive(idle)).toEqual(['start', 'end', 'move']);
+    expect(idle.filter(figure => figure.type === 'polygon' && figure.ignoreEvent)).toHaveLength(0);
+
+    const active = draw({ color: '#00ff00', hovered: true });
+    expect(interactive(active)).toEqual(['start', 'end', 'move']);
+    expect(active[0]).toMatchObject({
+      type: 'polygon', ignoreEvent: true,
+      attrs: { coordinates: [{ x: 20, y: 0 }, { x: 120, y: 0 }, { x: 120, y: 400 }, { x: 20, y: 400 }] },
     });
 
-    expect(figures).toHaveLength(5);
-    expect(figures[0]).toMatchObject({
-      type: 'polygon',
-      styles: { style: 'stroke_fill', borderColor: '#00ff00' },
-    });
-    expect(figures[0].attrs.coordinates).toEqual([
-      { x: 20, y: 0 }, { x: 120, y: 0 }, { x: 120, y: 400 }, { x: 20, y: 400 },
-    ]);
-    expect(figures[3]).toMatchObject({ type: 'circle', styles: { color: 'transparent' } });
+    expect(interactive(draw({ openEnd: true }))).toEqual(['start', 'move']);
+    expect(interactive(draw({}, [point(20, 80)]))).toEqual(['start', 'move']);
+  });
 
-    const activeFigures = config.createPointFigures({
-      coordinates: [point(20, 80), point(120, 140)],
-      bounding: { width: 640, top: 0, bottom: 400 },
-      overlay: { extendData: { showHandles: true, color: '#00ff00' } },
-    });
-    expect(activeFigures[3]).toMatchObject({ type: 'circle', styles: { color: '#00ff00' } });
+  it('reads a lone or open anchor as a range that follows the latest bar', () => {
+    const points = [{ timestamp: 9 }, { timestamp: 4 }];
+    expect(getOverlayTimestampRange({ points })).toEqual([4, 9]);
+    expect(getOverlayTimestampRange({ points: [points[0]] })).toEqual([9, OPEN_RANGE_END]);
+    expect(getOverlayTimestampRange({ points: [points[1], points[0]], extendData: { openEnd: true } })).toEqual([4, OPEN_RANGE_END]);
   });
 
   it('clamps only the dragged anchor beyond the last candle', () => {

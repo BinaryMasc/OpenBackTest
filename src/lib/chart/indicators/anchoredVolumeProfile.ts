@@ -77,11 +77,14 @@ function drawProfile({ ctx, kLineDataList, visibleRange, bounding, barSpace, xAx
   }
 
   const configuredWidth = bounding.width * (widthPercent / 100);
+  const rangeStartX = hasSelectedRange ? xAxis.convertToPixel(start) : 0;
+  const rangeEndX = hasSelectedRange ? xAxis.convertToPixel(selectedEnd) + barSpace.bar : 0;
+  // Keep the profile on screen while part of its range is still visible.
   const startX = hasSelectedRange
-    ? xAxis.convertToPixel(start)
+    ? (rangeEndX > 0 ? Math.max(0, rangeStartX) : rangeStartX)
     : bounding.width - configuredWidth;
   const selectedRangeWidth = hasSelectedRange
-    ? Math.max(barSpace.bar, Math.abs(xAxis.convertToPixel(selectedEnd) - startX) + barSpace.bar)
+    ? Math.max(barSpace.bar, rangeEndX - startX)
     : configuredWidth;
   const maxWidth = Math.min(configuredWidth, selectedRangeWidth);
   const lineColor = indicator.styles?.lines?.[0]?.color || 'rgba(33, 150, 243, 0.65)';
@@ -90,9 +93,12 @@ function drawProfile({ ctx, kLineDataList, visibleRange, bounding, barSpace, xAx
     const width = (rows[row] / maxVolume) * maxWidth;
     const y1 = yAxis.convertToPixel(minPrice + row * rowHeight);
     const y2 = yAxis.convertToPixel(minPrice + (row + 1) * rowHeight);
-    ctx.fillStyle = inValueArea[row] ? lineColor : 'rgba(33, 150, 243, 0.2)';
+    ctx.globalAlpha = inValueArea[row] ? 1 : 0.4;
+    ctx.fillStyle = lineColor;
     ctx.fillRect(startX, Math.min(y1, y2), width, Math.max(1, Math.abs(y2 - y1) - 1));
   }
+
+  ctx.globalAlpha = 1;
 
   const pocPrice = minPrice + (pocIndex + 0.5) * rowHeight;
   const pocY = yAxis.convertToPixel(pocPrice);

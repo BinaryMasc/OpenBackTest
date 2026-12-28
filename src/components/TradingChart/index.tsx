@@ -5,7 +5,7 @@ import { useChart } from '../../hooks/useChart';
 import { useDrawingTools } from '../../hooks/useDrawingTools';
 import { useDrawingPersistence, type DrawingHandlers } from '../../hooks/useDrawingPersistence';
 import { useUndoRedo } from '../../hooks/useUndoRedo';
-import { getRangeOverlayId, useIndicators } from '../../hooks/useIndicators';
+import { getRangeOverlayId, isRangeExtended, useIndicators } from '../../hooks/useIndicators';
 import { DRAWING_GROUP_ID } from '../../lib/chart/constants';
 import { ChartContainer } from './ChartContainer';
 import { DrawingToolbar } from './DrawingToolbar';
@@ -32,8 +32,6 @@ import {
   getRangeOverlayForAnchoredIndicator,
   isAnchoredIndicator,
   isAnchoredRangeOverlay,
-  patchOverlayExtendData,
-  type AnchoredIndicatorName,
 } from '../../lib/chart/overlays';
 import { supportsIndicator } from '../../lib/chart/indicatorDefinition';
 import { getCustomIndicator } from '../../lib/chart/customIndicators';
@@ -99,7 +97,6 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
   const connectionWarning = isBinanceChart ? binanceHistory?.error ?? undefined : rithmicWarning;
 
   const [selectedOverlay, setSelectedOverlay] = useState<Overlay | null>(null);
-  const activeAnchoredOverlayRef = useRef<Overlay | null>(null);
   const [overlayColor, setOverlayColor] = useState('#2196F3');
   const [overlayOpacity, setOverlayOpacity] = useState(0.5);
   const [overlayFontSize, setOverlayFontSize] = useState(12);
@@ -153,21 +150,6 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
     setSelectedOverlay(overlay);
   }, []);
 
-  useEffect(() => {
-    const chart = chartRef.current;
-    if (!chart) return;
-    const previous = activeAnchoredOverlayRef.current;
-    if (previous && previous.id !== selectedOverlay?.id) {
-      patchOverlayExtendData(chart, previous, { showHandles: false });
-      activeAnchoredOverlayRef.current = null;
-    }
-
-    if (selectedOverlay && isAnchoredRangeOverlay(selectedOverlay.name)) {
-      patchOverlayExtendData(chart, selectedOverlay, { showHandles: true });
-      activeAnchoredOverlayRef.current = selectedOverlay;
-    }
-  }, [chartRef, selectedOverlay]);
-
   const chartSource = marketDataConnected && symbol === marketDataSymbol ? marketDataSourceId : null;
   const liveEdge = !!chartSource && !marketDataConnectionLost && !marketDataIsStale && !isLiveDataLoading
     && series.count > 0 && currentIndex >= 0 && currentIndex === rawData.length - 1;
@@ -182,17 +164,15 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
     chartReady,
     symbol,
     dataReady: series.count > 0,
-    onAnchoredOverlaySelected: handleOverlaySelected,
   });
   useTradeOverlays(chartRef, chartReady, series.bars);
   useDaySeparators(chartRef, chartReady);
-  const [pendingRangeIndicator, setPendingRangeIndicator] = useState<AnchoredIndicatorName | null>(null);
-  const { addIndicator, removeIndicator, instances: indicatorInstances } = indicators;
+  const { addIndicator, removeIndicator, selectedRangeRef, instances: indicatorInstances, editingInstance } = indicators;
 
   const drawingHandlersRef = useRef<(() => DrawingHandlers) | null>(null);
   const handleDrawingsRestored = useCallback(() => {
     clearHistory();
-    setSelectedOverlay(prev => (prev && !isAnchoredRangeOverlay(prev.name) ? null : prev));
+    setSelectedOverlay(null);
   }, [clearHistory]);
   const { trackDrawing, saveDrawings } = useDrawingPersistence({
     chartRef,
@@ -225,33 +205,21 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
   }, [indicatorInstances, removeIndicator]);
 
   const handleOverlayCreated = useCallback((overlay: Overlay) => {
-    if (attachAnchoredIndicator(overlay)) {
-      setPendingRangeIndicator(null);
-    } else {
+    if (!attachAnchoredIndicator(overlay)) {
       trackDrawing(overlay.id);
       saveDrawings();
     }
     recordAdd(overlay);
   }, [attachAnchoredIndicator, recordAdd, saveDrawings, trackDrawing]);
 
-  const handleOverlayChanged = useCallback((overlay: Overlay) => {
-    const anchoredIndicator = getAnchoredIndicatorForRangeOverlay(overlay.name);
-    const range = getOverlayTimestampRange(overlay);
-    if (anchoredIndicator && range) {
-      indicators.updateAnchoredRange(overlay.id, range[0], range[1]);
-      return;
-    }
-    saveDrawings();
-  }, [indicators, saveDrawings]);
-
-  const { activeTool, handleToolClick, selectedForDeleteRef, createDrawingHandlers } = useDrawingTools({
+  const { activeTool, handleToolClick, cancelDrawing, selectedForDeleteRef, createDrawingHandlers } = useDrawingTools({
     chartRef,
     containerRef,
     overlayColor,
     overlayOpacity,
     overlayFontSize,
     onOverlayCreated: handleOverlayCreated,
-    onOverlayChanged: handleOverlayChanged,
+    onOverlayChanged: saveDrawings,
     onOverlaySelected: handleOverlaySelected,
   });
   // Layout effects run before the persistence hook restores drawings.
@@ -259,27 +227,17 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
     drawingHandlersRef.current = createDrawingHandlers;
   }, [createDrawingHandlers]);
 
-  const handleIndicatorSelect = useCallback((id: string) => {
-    indicators.setEditingInstanceId(id);
-    const chart = chartRef.current;
-    const instance = indicators.instances.find(item => item.id === id);
-    if (!chart || !instance || !isAnchoredIndicator(instance.name)) return;
-
-    const overlay = chart.getOverlayById(getRangeOverlayId(instance));
-    if (!overlay) return;
-    patchOverlayExtendData(chart, overlay, { showHandles: true });
-    selectedForDeleteRef.current = overlay.id;
-  }, [chartRef, indicators, selectedForDeleteRef]);
+  const pendingRangeIndicator = activeTool ? getAnchoredIndicatorForRangeOverlay(activeTool) : null;
 
   const handleAddIndicator = useCallback((name: string) => {
     const rangeOverlay = getRangeOverlayForAnchoredIndicator(name);
-    if (rangeOverlay && isAnchoredIndicator(name)) {
-      setPendingRangeIndicator(name);
-      handleToolClick(rangeOverlay);
+    if (rangeOverlay) {
+      // Picking the indicator again while its range is pending keeps the tool on.
+      if (activeTool !== rangeOverlay) handleToolClick(rangeOverlay);
       return;
     }
     indicators.addIndicator(name);
-  }, [handleToolClick, indicators]);
+  }, [activeTool, handleToolClick, indicators]);
 
   const removeOverlayAndLinkedIndicator = useCallback((overlay: Overlay) => {
     const linkedIndicator = indicatorInstances.find(instance => isLinkedRangeOverlay(instance, overlay.id));
@@ -295,9 +253,9 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
   const clearOverlays = useCallback(() => {
     chartRef.current?.removeOverlay({ groupId: DRAWING_GROUP_ID });
     saveDrawings();
-    setPendingRangeIndicator(null);
+    cancelDrawing();
     setSelectedOverlay(null);
-  }, [chartRef, saveDrawings]);
+  }, [cancelDrawing, chartRef, saveDrawings]);
 
   const handleOverlayRemove = useCallback(() => {
     const chart = chartRef.current;
@@ -325,7 +283,7 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
 
   const handleRedo = useCallback(() => {
     redo(chartRef.current, overlay => {
-      setSelectedOverlay(overlay);
+      if (!isAnchoredRangeOverlay(overlay.name)) setSelectedOverlay(overlay);
       restoreOverlay(overlay);
     }, detachAnchoredIndicator);
     saveDrawings();
@@ -333,7 +291,8 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
 
   const deleteSelectedOverlay = useCallback(() => {
     const chart = chartRef.current;
-    const idToDelete = selectedForDeleteRef.current;
+    const editedRange = editingInstance && isAnchoredIndicator(editingInstance.name) ? getRangeOverlayId(editingInstance) : null;
+    const idToDelete = selectedForDeleteRef.current ?? selectedRangeRef.current ?? editedRange;
     if (!chart || !idToDelete) return;
     const overlay = chart.getOverlayById(idToDelete);
     if (!overlay) return;
@@ -341,7 +300,7 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
     removeOverlayAndLinkedIndicator(overlay);
     selectedForDeleteRef.current = null;
     setSelectedOverlay(prev => (prev?.id === idToDelete ? null : prev));
-  }, [chartRef, selectedForDeleteRef, recordRemove, removeOverlayAndLinkedIndicator]);
+  }, [chartRef, editingInstance, selectedForDeleteRef, selectedRangeRef, recordRemove, removeOverlayAndLinkedIndicator]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -356,13 +315,15 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
       } else if (isMod && (key === 'y' || (e.shiftKey && key === 'z'))) {
         e.preventDefault();
         handleRedo();
-      } else if (e.key === 'Delete') {
+      } else if (e.key === 'Escape') {
+        cancelDrawing();
+      } else if (e.key === 'Delete' && !(e.target instanceof HTMLElement && e.target.matches('input, textarea, select'))) {
         deleteSelectedOverlay();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleUndo, handleRedo, handleToolClick, deleteSelectedOverlay]);
+  }, [handleUndo, handleRedo, handleToolClick, cancelDrawing, deleteSelectedOverlay]);
 
   return (
     <div className="w-full h-full flex flex-col bg-dark-900 text-slate-300">
@@ -395,8 +356,10 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
           />
 
           {pendingRangeIndicator && (
-            <div className="pointer-events-none absolute left-4 top-4 z-40 rounded-md border border-primary-500/40 bg-dark-800/95 px-3 py-2 text-xs text-slate-200 shadow-lg">
-              Draw a two-point range to anchor {pendingRangeIndicator === 'AVWAP' ? 'VWAP' : 'Volume Profile'}.
+            <div className="pointer-events-none absolute left-1/2 top-10 z-40 -translate-x-1/2 whitespace-nowrap rounded-md border border-primary-500/40 bg-dark-800/95 px-3 py-2 text-xs text-slate-200 shadow-lg">
+              {pendingRangeIndicator === 'AVWAP'
+                ? 'Click the candle where the VWAP starts'
+                : 'Click the start and the end of the Volume Profile'} · Esc to cancel
             </div>
           )}
 
@@ -421,7 +384,7 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
                 return snapshot.message;
               }
             }}
-            onSelect={handleIndicatorSelect}
+            onSelect={indicators.setEditingInstanceId}
             onRemove={indicators.removeIndicator}
             onToggleVisibility={indicators.toggleVisibility}
           />
@@ -441,6 +404,8 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
               instance={indicators.editingInstance}
               levels={indicators.editingLevels}
               onUpdate={indicators.updateInstance}
+              extended={isRangeExtended(indicators.editingInstance)}
+              onExtendedChange={indicators.setRangeExtended}
               onRemove={indicators.removeIndicator}
               onClose={() => indicators.setEditingInstanceId(null)}
             />

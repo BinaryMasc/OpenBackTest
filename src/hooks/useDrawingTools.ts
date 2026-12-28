@@ -1,10 +1,9 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
-import type { Chart, Overlay, OverlayCreate, OverlayEvent, Point } from 'klinecharts';
+import type { Chart, Overlay, OverlayCreate, Point } from 'klinecharts';
 import { CANDLE_PANE_ID, DRAWING_GROUP_ID, INDICATOR_RANGE_GROUP_ID } from '../lib/chart/constants';
 import { hexToRgba } from '../lib/chart/utils';
 import {
   clampAnchoredRangeToData,
-  commitAnchoredRangeMove,
   getAnchoredIndicatorForRangeOverlay,
   getAnchoredRangeLabel,
   patchOverlayExtendData,
@@ -33,6 +32,7 @@ export function useDrawingTools({
 }: UseDrawingToolsOptions) {
   const [activeTool, setActiveTool] = useState<string | null>(null);
   const selectedForDeleteRef = useRef<string | null>(null);
+  const drawingIdRef = useRef<string | null>(null);
 
   // The chart re-renders on every data tick, which hands this hook new
   // callbacks. Reading the latest values from a ref keeps the handlers and the
@@ -72,14 +72,20 @@ export function useDrawingTools({
     },
   }), [chartRef]);
 
+  /** Drops the active tool and any drawing that is still missing points. */
+  const cancelDrawing = useCallback(() => {
+    const drawingId = drawingIdRef.current;
+    drawingIdRef.current = null;
+    if (drawingId) chartRef.current?.removeOverlay({ id: drawingId });
+    setActiveTool(null);
+  }, [chartRef]);
+
   const handleToolClick = useCallback((toolName: string) => {
     const chart = chartRef.current;
     if (!chart) return;
 
-    if (activeTool === toolName) {
-      setActiveTool(null);
-      return;
-    }
+    cancelDrawing();
+    if (activeTool === toolName) return;
 
     setActiveTool(toolName);
     if (toolName === 'pencil') return;
@@ -88,7 +94,6 @@ export function useDrawingTools({
     const overlayId = `overlay_${Date.now()}`;
     const anchoredIndicator = getAnchoredIndicatorForRangeOverlay(toolName);
     const isAnchoredRange = anchoredIndicator !== null;
-    const handlers = createDrawingHandlers();
     const config: OverlayCreate = {
       name: toolName,
       id: overlayId,
@@ -101,27 +106,28 @@ export function useDrawingTools({
         text: toolName === 'text' ? { color: overlayColor, size: overlayFontSize } : undefined,
       },
       onDrawEnd: (event: { overlay: Overlay }) => {
+        drawingIdRef.current = null;
         const overlay = isAnchoredRange
           ? clampAnchoredRangeToData(chart, event.overlay)
           : event.overlay;
-        onOverlaySelected(overlay);
-        selectedForDeleteRef.current = overlay.id;
+        if (!isAnchoredRange) {
+          onOverlaySelected(overlay);
+          selectedForDeleteRef.current = overlay.id;
+        }
         onOverlayCreated(overlay);
         setActiveTool(null);
         return true;
       },
-      ...handlers,
-      onSelected: (event: OverlayEvent) => {
-        handlers.onSelected?.(event);
-        if (isAnchoredRange) onOverlaySelected(event.overlay);
+      // A right click while drawing removes the unfinished overlay.
+      onRemoved: (event: { overlay: Overlay }) => {
+        if (drawingIdRef.current === event.overlay.id) {
+          drawingIdRef.current = null;
+          setActiveTool(null);
+        }
         return true;
       },
-      onPressedMoveEnd: isAnchoredRange
-        ? (event: { overlay: Overlay }) => {
-          commitAnchoredRangeMove(chart, event.overlay, overlay => onOverlayChanged?.(overlay));
-          return true;
-        }
-        : handlers.onPressedMoveEnd,
+      // The indicator that owns an anchored range installs its own handlers.
+      ...(!isAnchoredRange && createDrawingHandlers()),
     };
 
     if (toolName === 'trade') {
@@ -131,8 +137,9 @@ export function useDrawingTools({
       config.extendData = { label: getAnchoredRangeLabel(anchoredIndicator), color: overlayColor };
     }
 
+    drawingIdRef.current = overlayId;
     chart.createOverlay(config);
-  }, [activeTool, chartRef, createDrawingHandlers, overlayColor, overlayOpacity, overlayFontSize, onOverlaySelected, onOverlayCreated, onOverlayChanged]);
+  }, [activeTool, cancelDrawing, chartRef, createDrawingHandlers, overlayColor, overlayOpacity, overlayFontSize, onOverlaySelected, onOverlayCreated]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -227,5 +234,5 @@ export function useDrawingTools({
     };
   }, [activeTool, chartRef, containerRef, createDrawingHandlers]);
 
-  return { activeTool, handleToolClick, selectedForDeleteRef, setActiveTool, createDrawingHandlers };
+  return { activeTool, handleToolClick, cancelDrawing, selectedForDeleteRef, setActiveTool, createDrawingHandlers };
 }

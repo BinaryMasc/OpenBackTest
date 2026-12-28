@@ -24,7 +24,7 @@ export function IndicatorParameterFields({ instance, definition, onChange }: Par
   return (
     <>
       {fields.length > 0 && (
-        <fieldset className="flex flex-col gap-1.5">
+        <fieldset className="flex min-w-0 flex-col gap-1.5">
           <legend className="mb-1 text-xs text-slate-400">Parameters</legend>
           {fields.map(field => (
             <label key={field.index} className="flex items-center gap-2 text-xs text-slate-500">

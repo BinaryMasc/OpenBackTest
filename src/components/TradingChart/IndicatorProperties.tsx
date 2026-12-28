@@ -11,6 +11,9 @@ interface IndicatorPropertiesProps {
   instance: IndicatorInstance;
   levels?: IndicatorLevel[];
   onUpdate: (id: string, changes: IndicatorChanges) => void;
+  /** Whether an anchored range follows the latest bar. Null or missing hides the option. */
+  extended?: boolean | null;
+  onExtendedChange?: (id: string, extended: boolean) => void;
   onRemove: (id: string) => void;
   onClose: () => void;
 }
@@ -24,6 +27,8 @@ export function IndicatorProperties({
   instance,
   levels,
   onUpdate,
+  extended = null,
+  onExtendedChange,
   onRemove,
   onClose,
 }: IndicatorPropertiesProps) {
@@ -79,6 +84,12 @@ export function IndicatorProperties({
           <p className="text-xs text-slate-400">Gamma flip unavailable in this snapshot.</p>
         )}
         <IndicatorAppearanceFields instance={instance} definition={definition} onChange={update} />
+        {extended !== null && (
+          <label className="flex items-center gap-2 text-xs text-slate-400">
+            <input type="checkbox" checked={extended} onChange={e => onExtendedChange?.(instance.id, e.target.checked)} />
+            Extend to latest bar
+          </label>
+        )}
         <IndicatorParameterFields instance={instance} definition={definition} onChange={calcParams => update({ calcParams })} />
         <button
           onClick={() => onRemove(instance.id)}

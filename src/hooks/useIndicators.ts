@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 
-import type { Chart, Overlay } from 'klinecharts';
+import type { Chart } from 'klinecharts';
 import { LineType } from 'klinecharts';
 import type { IndicatorChanges, IndicatorInstance } from '../types/indicatorTypes';
 import {
@@ -10,11 +10,14 @@ import {
   INDICATOR_RANGE_GROUP_ID,
 } from '../lib/chart/constants';
 import {
-  commitAnchoredRangeMove,
   getAnchoredRangeLabel,
   getRangeOverlayForAnchoredIndicator,
   isAnchoredIndicator,
+  patchOverlayExtendData,
+  type AnchoredRangeData,
 } from '../lib/chart/overlays';
+import { OPEN_RANGE_END } from '../lib/chart/indicators/anchoredVWAP';
+import { getRangePoints, useAnchoredRanges } from './useAnchoredRanges';
 import { getCustomIndicator, getIndicatorEngineName } from '../lib/chart/customIndicators';
 import type { IndicatorLevel } from '../services/indicatorLevels';
 import { useIndicatorFeeds } from './useIndicatorFeeds';
@@ -47,7 +50,6 @@ interface UseIndicatorsOptions {
   symbol: string;
   dataReady?: boolean;
   context?: IndicatorContext;
-  onAnchoredOverlaySelected?: (overlay: Overlay) => void;
 }
 
 function selectedLevels(instance: IndicatorInstance, levels?: IndicatorLevel[]) {
@@ -105,57 +107,20 @@ function getAnchorTimestamps(instance: IndicatorInstance): [number, number] | nu
   return null;
 }
 
-function findDataIndex(dataList: Array<{ timestamp: number }>, timestamp: number): number {
-  if (dataList.length === 0) return -1;
-  const next = dataList.findIndex(data => data.timestamp >= timestamp);
-  return next >= 0 ? next : dataList.length - 1;
+/** Whether an anchored range follows the latest bar, or null for indicators without a stored range. */
+export function isRangeExtended(instance: IndicatorInstance): boolean | null {
+  const range = isAnchoredIndicator(instance.name) ? getAnchorTimestamps(instance) : null;
+  return range && range[1] === OPEN_RANGE_END;
 }
 
-function restoreRangeOverlay(
-  chart: Chart,
-  instance: IndicatorInstance,
-  onRangeChanged: (overlayId: string, startTimestamp: number, endTimestamp: number) => void,
-  onSelected?: (overlay: Overlay) => void,
-): void {
-  const overlayName = getRangeOverlayForAnchoredIndicator(instance.name);
-  const range = getAnchorTimestamps(instance);
-  if (!overlayName || !range || !isAnchoredIndicator(instance.name) || typeof chart.getDataList !== 'function') return;
-  const dataList = chart.getDataList();
-  if (dataList.length === 0) return;
-  const points = range.map(timestamp => {
-    const index = findDataIndex(dataList, timestamp);
-    return { dataIndex: index, timestamp: dataList[index].timestamp, value: dataList[index].close };
-  });
-  chart.createOverlay({
-    name: overlayName,
-    id: getRangeOverlayId(instance),
-    groupId: INDICATOR_RANGE_GROUP_ID,
-    points,
-    extendData: { label: getAnchoredRangeLabel(instance.name), color: instance.color },
-    styles: {
-      line: { color: hexToRgba(instance.color, instance.opacity) },
-      polygon: {
-        color: hexToRgba(instance.color, Math.min(instance.opacity, 0.18)),
-        borderColor: instance.color,
-        borderSize: 1,
-      },
-    },
-    onSelected: (event: { overlay: Overlay }) => {
-      onSelected?.(event.overlay);
-      return true;
-    },
-    onPressedMoveEnd: (event: { overlay: Overlay }) => {
-      commitAnchoredRangeMove(chart, event.overlay, (overlay, start, end) => onRangeChanged(overlay.id, start, end));
-      return true;
-    },
-  }, CANDLE_PANE_ID);
+/** AVP keeps its three visual parameters after the range. */
+function rangeCalcParams(instance: IndicatorInstance, start: number, end: number): number[] {
+  return [start, end, ...(instance.name === 'AVP' ? instance.calcParams.slice(-3) : [])];
 }
 
 function initialCalcParams(name: string, range?: AnchoredIndicatorRange): number[] {
   if (range) {
-    return name === 'AVWAP'
-      ? [range.startTimestamp, range.endTimestamp]
-      : [range.startTimestamp, range.endTimestamp, 120, 15, 70];
+    return [range.startTimestamp, range.endTimestamp, ...(DEFAULT_INDICATOR_PARAMS[name] ?? [])];
   }
   // Each mergeable instance contributes a single period.
   if (MERGEABLE_OVERLAYS.has(name)) return [DEFAULT_INDICATOR_PARAMS[name]?.[0] ?? 14];
@@ -171,7 +136,6 @@ export function useIndicators(
     symbol = '',
     dataReady = true,
     context,
-    onAnchoredOverlaySelected,
   }: Partial<UseIndicatorsOptions> = {}
 ) {
   const [instances, setInstances] = useState<IndicatorInstance[]>([]);
@@ -179,6 +143,8 @@ export function useIndicators(
   const colorIndexRef = useRef(0);
   // Always the latest list, so chart callbacks never act on a stale render.
   const instancesRef = useRef<IndicatorInstance[]>([]);
+  // Removed anchored indicators by range overlay, so undo brings back their settings.
+  const removedRangesRef = useRef(new Map<string, IndicatorInstance>());
   const [hydratedKey, setHydratedKey] = useState<string | null>(null);
 
   const persistenceKey = `${getSymbolKey(symbol)}:${chartId}`;
@@ -210,27 +176,90 @@ export function useIndicators(
     );
   }, []);
 
+  const findRangeInstance = useCallback((overlayId: string) => instancesRef.current.find(item =>
+    isAnchoredIndicator(item.name) && getRangeOverlayId(item) === overlayId,
+  ), []);
+
+  /** Shows a range on the chart without saving it. */
+  const previewAnchoredRange = useCallback((overlayId: string, start: number, end: number) => {
+    const chart = chartRef.current;
+    const instance = findRangeInstance(overlayId);
+    if (!chart || !instance) return;
+    chart.overrideIndicator(
+      { name: getIndicatorEngineName(instance), calcParams: rangeCalcParams(instance, start, end) }, CANDLE_PANE_ID,
+    );
+    const overlay = chart.getOverlayById?.(overlayId);
+    if (!overlay || chart.getDataList().length === 0) return;
+    chart.overrideOverlay({
+      id: overlayId,
+      points: getRangePoints(chart, [start, end]),
+      extendData: { ...(overlay.extendData as AnchoredRangeData), openEnd: end === OPEN_RANGE_END },
+    });
+  }, [chartRef, findRangeInstance]);
+
   const updateAnchoredRange = useCallback(
     (overlayId: string, startTimestamp: number, endTimestamp: number) => {
-      const chart = chartRef.current;
-      if (!chart || !Number.isFinite(startTimestamp) || !Number.isFinite(endTimestamp)) return;
-      const instance = instancesRef.current.find(item =>
-        isAnchoredIndicator(item.name) && getRangeOverlayId(item) === overlayId,
-      );
-      if (!instance) return;
+      if (!Number.isFinite(startTimestamp) || !Number.isFinite(endTimestamp)) return;
+      const instance = findRangeInstance(overlayId);
+      if (!chartRef.current || !instance) return;
 
       const start = Math.min(startTimestamp, endTimestamp);
       const end = Math.max(startTimestamp, endTimestamp);
-      // AVP keeps its three visual parameters after the range.
-      const visualParams = instance.name === 'AVP' ? instance.calcParams.slice(-3) : [];
-      const calcParams = [start, end, ...visualParams];
+      const calcParams = rangeCalcParams(instance, start, end);
       commit(instancesRef.current.map(item => item.id === instance.id
         ? { ...item, calcParams, anchorStartTimestamp: start, anchorEndTimestamp: end }
         : item));
-      chart.overrideIndicator({ name: getIndicatorEngineName(instance), calcParams }, CANDLE_PANE_ID);
+      previewAnchoredRange(overlayId, start, end);
     },
-    [chartRef, commit],
+    [chartRef, commit, findRangeInstance, previewAnchoredRange],
   );
+
+  /** Lets a range follow the latest bar, or fixes its end at the bar that is latest now. */
+  const setRangeExtended = useCallback((id: string, extended: boolean) => {
+    const instance = instancesRef.current.find(item => item.id === id);
+    const range = instance && getAnchorTimestamps(instance);
+    const latest = chartRef.current?.getDataList().at(-1)?.timestamp;
+    if (!instance || !range || latest === undefined) return;
+    updateAnchoredRange(getRangeOverlayId(instance), range[0], extended ? OPEN_RANGE_END : Math.max(range[0], latest));
+  }, [chartRef, updateAnchoredRange]);
+
+  const editingInstance = instances.find(i => i.id === editingInstanceId) ?? null;
+  const { createRangeHandlers, selectedRangeRef } = useAnchoredRanges({
+    chartRef,
+    getRange: overlayId => {
+      const instance = findRangeInstance(overlayId);
+      return instance ? getAnchorTimestamps(instance) : null;
+    },
+    onPreview: previewAnchoredRange,
+    onCommit: updateAnchoredRange,
+    onEdit: overlayId => setEditingInstanceId(findRangeInstance(overlayId)?.id ?? null),
+    editingOverlayId: editingInstance && isAnchoredIndicator(editingInstance.name)
+      ? getRangeOverlayId(editingInstance) : null,
+  });
+
+  /** Appearance and events of a range overlay, for new and restored indicators alike. */
+  const rangeOverlayConfig = useCallback((chart: Chart, instance: IndicatorInstance, range: [number, number]) => ({
+    id: getRangeOverlayId(instance),
+    visible: instance.visible,
+    extendData: {
+      label: isAnchoredIndicator(instance.name) ? getAnchoredRangeLabel(instance.name) : instance.name,
+      color: instance.color,
+      openEnd: range[1] === OPEN_RANGE_END,
+    } satisfies AnchoredRangeData,
+    ...createRangeHandlers(chart),
+  }), [createRangeHandlers]);
+
+  const restoreRangeOverlay = useCallback((chart: Chart, instance: IndicatorInstance) => {
+    const name = getRangeOverlayForAnchoredIndicator(instance.name);
+    const range = getAnchorTimestamps(instance);
+    if (!name || !range || typeof chart.getDataList !== 'function' || chart.getDataList().length === 0) return;
+    chart.createOverlay({
+      name,
+      groupId: INDICATOR_RANGE_GROUP_ID,
+      points: getRangePoints(chart, range),
+      ...rangeOverlayConfig(chart, instance, range),
+    }, CANDLE_PANE_ID);
+  }, [rangeOverlayConfig]);
 
   const restoreInstances = useCallback((chart: Chart, restored: IndicatorInstance[]) => {
     restored.forEach(instance => {
@@ -244,12 +273,12 @@ export function useIndicators(
         { id: pane },
       );
       if (isAnchoredIndicator(instance.name)) {
-        restoreRangeOverlay(chart, instance, updateAnchoredRange, onAnchoredOverlaySelected);
+        restoreRangeOverlay(chart, instance);
       }
     });
 
     MERGEABLE_OVERLAYS.forEach(name => syncMergedOverlay(chart, name, restored));
-  }, [onAnchoredOverlaySelected, syncMergedOverlay, updateAnchoredRange, timeframe]);
+  }, [restoreRangeOverlay, syncMergedOverlay, timeframe]);
 
   // Restore the chart-specific indicators after the chart instance is ready.
   useEffect(() => {
@@ -257,6 +286,7 @@ export function useIndicators(
     if (!chart || !chartReady || !dataReady || hydratedKey === persistenceKey) return;
 
     removeIndicatorInstances(chart, instancesRef.current);
+    removedRangesRef.current.clear();
     const restored = useChartStateStore.getState().getIndicators(chartId, symbol)
       .map(saved => {
         // Charts saved before the stop-only feed used the book indicator name and colors.
@@ -290,15 +320,18 @@ export function useIndicators(
 
       const uniqueId = `${name.toLowerCase()}_${Date.now()}_${indicatorIdSequence++}`;
       const definition = getCustomIndicator(name);
-      const color = definition?.defaultColor ?? nextColor();
-      const calcParams = initialCalcParams(name, isAnchored ? range : undefined);
+      const removed = range && removedRangesRef.current.get(range.overlayId);
+      const color = removed?.color ?? definition?.defaultColor ?? nextColor();
+      const calcParams = removed
+        ? rangeCalcParams(removed, range.startTimestamp, range.endTimestamp)
+        : initialCalcParams(name, isAnchored ? range : undefined);
       const isMergeable = MERGEABLE_OVERLAYS.has(name);
       const instance = resolveIndicatorSettings({
         id: uniqueId,
         name,
         calcParams,
         color,
-        opacity: definition?.defaultOpacity ?? 1,
+        opacity: removed?.opacity ?? definition?.defaultOpacity ?? 1,
         visible: true,
         paneId: CANDLE_PANE_ID,
         rangeOverlayId: range?.overlayId,
@@ -319,15 +352,19 @@ export function useIndicators(
 
       const next = [...instancesRef.current, instance];
       commit(next);
-      setEditingInstanceId(uniqueId);
+      if (!removed) setEditingInstanceId(uniqueId);
 
       if (isMergeable) syncMergedOverlay(chart, name, next);
       if (range && isAnchored) {
-        chart.overrideOverlay({ id: range.overlayId, extendData: { label: getAnchoredRangeLabel(name), color } });
+        const timestamps: [number, number] = [range.startTimestamp, range.endTimestamp];
+        chart.overrideOverlay({
+          ...rangeOverlayConfig(chart, instance, timestamps),
+          ...(chart.getDataList().length > 0 && { points: getRangePoints(chart, timestamps) }),
+        });
       }
       return instance;
     },
-    [chartRef, commit, context, nextColor, syncMergedOverlay, timeframe],
+    [chartRef, commit, context, nextColor, rangeOverlayConfig, syncMergedOverlay, timeframe],
   );
 
   /** Remove an indicator instance and, for anchored indicators, its range overlay. */
@@ -346,6 +383,7 @@ export function useIndicators(
       }
       if (isAnchoredIndicator(instance.name)) {
         chart.removeOverlay({ id: getRangeOverlayId(instance) });
+        removedRangesRef.current.set(getRangeOverlayId(instance), instance);
       }
 
       commit(next);
@@ -383,10 +421,8 @@ export function useIndicators(
         }
       }
       if (isAnchoredIndicator(updated.name) && colorChanged) {
-        chart.overrideOverlay({
-          id: getRangeOverlayId(updated),
-          extendData: { label: getAnchoredRangeLabel(updated.name), color: updated.color },
-        });
+        const overlay = chart.getOverlayById(getRangeOverlayId(updated));
+        if (overlay) patchOverlayExtendData(chart, overlay, { color: updated.color });
       }
     },
     [chartRef, commit, syncMergedOverlay, timeframe],
@@ -460,8 +496,6 @@ export function useIndicators(
 
   useProjectionMargin(chartRef, instances, timeframe);
 
-  const editingInstance = instances.find(i => i.id === editingInstanceId) ?? null;
-
   return {
     instances,
     snapshots,
@@ -471,6 +505,8 @@ export function useIndicators(
     removeIndicator,
     updateInstance,
     updateAnchoredRange,
+    setRangeExtended,
+    selectedRangeRef,
     toggleVisibility,
     editingInstance,
     editingLevels: editingInstance ? selectedLevels(editingInstance, snapshots?.[editingInstance.name]?.levels) : undefined,

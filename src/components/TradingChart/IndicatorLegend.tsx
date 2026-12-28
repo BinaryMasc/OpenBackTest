@@ -12,10 +12,15 @@ interface IndicatorLegendProps {
   onToggleVisibility: (id: string) => void;
 }
 
+/** Chart axes use local time, so the anchor does too. */
+const anchorFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
 function formatIndicatorParams(instance: IndicatorInstance): string {
   const format = getCustomIndicator(instance.name)?.formatParams;
   if (format) return format(instance.calcParams);
-  if (instance.name === 'AVWAP') return 'range selected';
+  if (instance.name === 'AVWAP') {
+    return instance.anchorStartTimestamp === undefined ? '' : `from ${anchorFormat.format(instance.anchorStartTimestamp)}`;
+  }
   if (instance.name === 'AVP' && instance.calcParams.length >= 5) {
     return instance.calcParams.slice(2).join(', ');
   }

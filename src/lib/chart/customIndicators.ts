@@ -16,7 +16,7 @@ import { footprint } from './indicators/footprint';
 import { bitcoinGex, stopLiquidity } from './indicators/liveLevels';
 
 const profileParameters = [{ label: 'Rows' }, { label: 'Width %' }, { label: 'Value area %' }];
-const rangeHelp = 'The highlighted range on the chart is the anchor. Drag its endpoints to change the selected range.';
+const rangeHelp = 'On the chart, drag a dashed edge to adjust the range or drag its tag to move it.';
 
 const definitions: CustomIndicatorDefinition[] = [
   {
@@ -26,6 +26,8 @@ const definitions: CustomIndicatorDefinition[] = [
   },
   {
     template: ANCHORED_VOLUME_PROFILE_INDICATOR, label: 'Anchored Volume Profile', perInstance: true,
+    // The candles stay readable behind the profile.
+    defaultOpacity: 0.5,
     parameters: profileParameters,
     // Current charts store two range timestamps. Older charts have one editable lookback.
     parameterPrefix: values => values.length >= 5 ? [null, null] : [{ label: 'Lookback (bars)' }],

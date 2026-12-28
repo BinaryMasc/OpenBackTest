@@ -20,6 +20,7 @@ describe('useDrawingTools', () => {
     mockChart = {
       createOverlay: vi.fn().mockReturnValue('overlay-123'),
       overrideOverlay: vi.fn(),
+      removeOverlay: vi.fn(),
       getOverlayById: vi.fn().mockReturnValue({ id: 'overlay-123' }),
       getDataList: vi.fn().mockReturnValue([]),
       setScrollEnabled: vi.fn(),
@@ -278,7 +279,32 @@ describe('useDrawingTools', () => {
     expect(onOverlaySelected).toHaveBeenCalledWith(mockEvent.overlay);
   });
 
-  it('selects anchored ranges when their overlay is clicked', () => {
+  it('drops the unfinished drawing when the tool is cancelled', () => {
+    const { result } = renderHook(() => useDrawingTools({
+      chartRef,
+      containerRef,
+      overlayColor: '#ffffff',
+      overlayOpacity: 1,
+      overlayFontSize: 12,
+      onOverlayCreated,
+      onOverlaySelected,
+    }));
+
+    act(() => result.current.handleToolClick('anchoredVWAPRange'));
+    const { id, onRemoved } = mockChart.createOverlay.mock.calls[0][0];
+    act(() => result.current.cancelDrawing());
+    expect(mockChart.removeOverlay).toHaveBeenCalledWith({ id });
+    expect(result.current.activeTool).toBeNull();
+
+    act(() => result.current.handleToolClick('anchoredVWAPRange'));
+    const second = mockChart.createOverlay.mock.calls[1][0];
+    act(() => { onRemoved({ overlay: { id: 'another' } }); });
+    expect(result.current.activeTool).toBe('anchoredVWAPRange');
+    act(() => { second.onRemoved({ overlay: { id: second.id } }); });
+    expect(result.current.activeTool).toBeNull();
+  });
+
+  it('snaps a drawn range to the data without opening the drawing editor', () => {
     const { result } = renderHook(() => useDrawingTools({
       chartRef,
       containerRef,
@@ -290,28 +316,13 @@ describe('useDrawingTools', () => {
     }));
 
     act(() => {
-      result.current.handleToolClick('anchoredVWAPRange');
+      result.current.handleToolClick('anchoredVolumeProfileRange');
     });
 
     const createOverlayArgs = mockChart.createOverlay.mock.calls[0][0];
-    const overlay = { id: 'overlay-123', name: 'anchoredVWAPRange' };
-    act(() => {
-      createOverlayArgs.onSelected({ overlay });
-    });
-
-    expect(onOverlaySelected).toHaveBeenCalledWith(overlay);
-
-    act(() => {
-      createOverlayArgs.onPressedMoveEnd({ overlay: { ...overlay, extendData: { color: '#2196F3' } } });
-    });
-    expect(mockChart.overrideOverlay).toHaveBeenCalledWith({
-      id: overlay.id,
-      extendData: { color: '#2196F3', showHandles: true },
-    });
-
     const drawnOverlay = {
       id: 'overlay-123',
-      name: 'anchoredVWAPRange',
+      name: 'anchoredVolumeProfileRange',
       points: [
         { dataIndex: 1, timestamp: 2000 },
         { dataIndex: 8, timestamp: 9000 },
@@ -331,6 +342,7 @@ describe('useDrawingTools', () => {
       createOverlayArgs.onDrawEnd({ overlay: drawnOverlay });
     });
 
+    expect(onOverlaySelected).not.toHaveBeenCalled();
     expect(onOverlayCreated).toHaveBeenCalledWith(expect.objectContaining({
       points: [
         expect.objectContaining({ dataIndex: 1, timestamp: 2000 }),

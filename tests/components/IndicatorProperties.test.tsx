@@ -34,6 +34,19 @@ describe('indicator properties', () => {
     expect(screen.queryByRole('button', { name: 'Reset to defaults' })).toBeNull();
   });
 
+  it('offers extending the range only for indicators that have one', () => {
+    const instance: IndicatorInstance = {
+      id: 'vwap', name: 'AVWAP', calcParams: [1, 2], color: '#ffffff', opacity: 1, visible: true, paneId: 'candle_pane',
+    };
+    const onExtendedChange = vi.fn();
+    const props = { instance, onUpdate: vi.fn(), onRemove: vi.fn(), onClose: vi.fn(), onExtendedChange };
+    const { rerender } = render(<IndicatorProperties {...props} extended={false} />);
+    fireEvent.click(screen.getByLabelText('Extend to latest bar'));
+    expect(onExtendedChange).toHaveBeenCalledWith('vwap', true);
+    rerender(<IndicatorProperties {...props} extended={null} />);
+    expect(screen.queryByLabelText('Extend to latest bar')).toBeNull();
+  });
+
   it('edits native parameters and routes the common editor controls to the selected instance', () => {
     const { onUpdate, onRemove, onClose } = openProperties('MACD', [8, 20, 7]);
     fireEvent.change(screen.getByLabelText('Slow'), { target: { value: '24' } });
