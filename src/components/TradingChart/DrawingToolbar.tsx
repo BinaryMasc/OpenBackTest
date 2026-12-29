@@ -1,8 +1,9 @@
-import { Square, Minus, Trash2, Pen, Rows4, Undo2, Redo2, Circle, Ruler, PanelBottom } from 'lucide-react';
-
-import { IndicatorMenu } from './IndicatorMenu';
-
+import { Redo2, Trash2, Undo2 } from 'lucide-react';
+import { DRAWING_TOOL_GROUPS } from '../../lib/chart/drawingTools';
 import type { IndicatorContext } from '../../lib/chart/indicatorDefinition';
+import { DrawingToolGroupButton } from './DrawingToolGroupButton';
+import { IndicatorMenu } from './IndicatorMenu';
+import { toolbarButtonClass } from './toolbarStyles';
 
 interface DrawingToolbarProps {
   indicatorContext?: IndicatorContext;
@@ -33,147 +34,22 @@ export function DrawingToolbar({
 
       <div className="w-full h-px bg-dark-700 my-1" />
 
-      <button
-        onClick={onUndo}
-        disabled={!canUndo}
-        className={`p-2 rounded transition-colors border ${canUndo
-          ? 'hover:bg-dark-700 text-slate-400 border-transparent'
-          : 'text-slate-600 border-transparent cursor-not-allowed'
-          }`}
-        title="Undo"
-      >
+      <button type="button" onClick={onUndo} disabled={!canUndo} title="Undo" className={`p-2 ${toolbarButtonClass()}`}>
         <Undo2 size={24} />
       </button>
-
-      <button
-        onClick={onRedo}
-        disabled={!canRedo}
-        className={`p-2 rounded transition-colors border ${canRedo
-          ? 'hover:bg-dark-700 text-slate-400 border-transparent'
-          : 'text-slate-600 border-transparent cursor-not-allowed'
-          }`}
-        title="Redo"
-      >
+      <button type="button" onClick={onRedo} disabled={!canRedo} title="Redo" className={`p-2 ${toolbarButtonClass()}`}>
         <Redo2 size={24} />
       </button>
 
       <div className="w-full h-px bg-dark-700 my-1" />
 
-      <button
-        onClick={() => onToolClick('segment')}
-        className={`p-2 rounded transition-colors ${activeTool === 'segment'
-          ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
-          : 'hover:bg-dark-700 text-slate-400 border border-transparent'
-          }`}
-        title="Trend Line"
-      >
-        <Minus size={24} style={{ transform: 'rotate(135deg)' }} />
-      </button>
-
-      <button
-        onClick={() => onToolClick('rect')}
-        className={`p-2 rounded transition-colors ${activeTool === 'rect'
-          ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
-          : 'hover:bg-dark-700 text-slate-400 border border-transparent'
-          }`}
-        title="Rectangle"
-      >
-        <Square size={24} />
-      </button>
-
-      <button
-        onClick={() => onToolClick('fibonacciLine')}
-        className={`p-2 rounded transition-colors ${activeTool === 'fibonacciLine'
-          ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
-          : 'hover:bg-dark-700 text-slate-400 border border-transparent'
-          }`}
-        title="Fibonacci Retracement"
-      >
-        <Rows4 size={24} />
-      </button>
-
-      <button
-        onClick={() => onToolClick('trade')}
-        className={`p-2 rounded transition-colors ${activeTool === 'trade'
-          ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
-          : 'hover:bg-dark-700 text-slate-400 border border-transparent'
-          }`}
-        title="Trade position (entry, target, stop)"
-        aria-label="Trade position"
-      >
-        {/* <Rows2 size={24}/> */}
-        <PanelBottom size={24}/>
-      </button>
-
-      <button
-        onClick={() => onToolClick('pencil')}
-        className={`p-2 rounded transition-colors ${activeTool === 'pencil'
-          ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
-          : 'hover:bg-dark-700 text-slate-400 border border-transparent'
-          }`}
-        title="Pencil"
-      >
-        <Pen size={24} />
-      </button>
-
-      <button
-        onClick={() => onToolClick('circle')}
-        className={`p-2 rounded transition-colors ${activeTool === 'circle'
-          ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
-          : 'hover:bg-dark-700 text-slate-400 border border-transparent'
-          }`}
-        title="Circle"
-      >
-        <Circle size={24} />
-      </button>
-
-      <button
-        onClick={() => onToolClick('horizontalStraightLine')}
-        className={`p-2 rounded transition-colors ${activeTool === 'horizontalStraightLine'
-          ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
-          : 'hover:bg-dark-700 text-slate-400 border border-transparent'
-          }`}
-        title="Horizontal Line"
-      >
-        <Minus size={24} />
-      </button>
-
-      <button
-        onClick={() => onToolClick('verticalStraightLine')}
-        className={`p-2 rounded transition-colors ${activeTool === 'verticalStraightLine'
-          ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
-          : 'hover:bg-dark-700 text-slate-400 border border-transparent'
-          }`}
-        title="Vertical Line"
-      >
-        <Minus size={24} style={{ transform: 'rotate(90deg)' }} />
-      </button>
-
-      <button
-        onClick={() => onToolClick('text')}
-        className={`p-2 rounded transition-colors font-bold text-lg ${activeTool === 'text'
-          ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
-          : 'hover:bg-dark-700 text-slate-400 border border-transparent'
-          }`}
-        title="Text"
-      >
-        T
-      </button>
-
-      <button
-        onClick={() => onToolClick('measurement')}
-        className={`p-2 rounded transition-colors ${activeTool === 'measurement'
-          ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
-          : 'hover:bg-dark-700 text-slate-400 border border-transparent'
-          }`}
-        title="Measure (Ctrl+Shift)"
-      >
-        <Ruler size={24} />
-      </button>
-
+      {DRAWING_TOOL_GROUPS.map(group => (
+        <DrawingToolGroupButton key={group.id} group={group} activeTool={activeTool} onToolClick={onToolClick} />
+      ))}
 
       <div className="mt-auto">
         <button
+          type="button"
           onClick={onClear}
           className="p-2 rounded transition-colors hover:bg-danger/20 hover:text-danger hover:border-danger/30 border border-transparent text-slate-400"
           title="Clear Tools"

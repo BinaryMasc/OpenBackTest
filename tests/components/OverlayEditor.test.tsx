@@ -1,114 +1,96 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
-import { OverlayEditor } from '../../src/components/TradingChart/OverlayEditor';
+import '../localStorageStub';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
 import type { Chart, Overlay } from 'klinecharts';
+import { OverlayEditor } from '../../src/components/TradingChart/OverlayEditor';
+import { useChartStyleStore } from '../../src/store/useChartStyleStore';
 
 describe('OverlayEditor', () => {
-  const mockOnColorChange = vi.fn();
-  const mockOnOpacityChange = vi.fn();
-  const mockOnFontSizeChange = vi.fn();
-  const mockOnRemove = vi.fn();
-  const mockOnClose = vi.fn();
-  const mockOverrideOverlay = vi.fn();
+  const onRemove = vi.fn();
+  const onClose = vi.fn();
+  const onChange = vi.fn();
+  const overrideOverlay = vi.fn();
+  const chartRef = { current: { overrideOverlay } as unknown as Chart };
 
-  const mockChartRef = {
-    current: {
-      overrideOverlay: mockOverrideOverlay,
-    } as unknown as Chart,
-  };
-
-  const mockOverlay: Overlay = {
-    id: 'overlay-123',
-    name: 'segment',
-    groupId: 'drawing',
-    points: [],
-    styles: {},
-  };
-
-  const defaultProps = {
-    overlay: mockOverlay,
-    overlayColor: '#ffffff',
-    overlayOpacity: 0.5,
-    overlayFontSize: 12,
-    onColorChange: mockOnColorChange,
-    onOpacityChange: mockOnOpacityChange,
-    onFontSizeChange: mockOnFontSizeChange,
-    onRemove: mockOnRemove,
-    onClose: mockOnClose,
-    chartRef: mockChartRef,
-  };
+  function renderEditor(overlay: Partial<Overlay>) {
+    return render(
+      <OverlayEditor
+        overlay={{ id: 'overlay-123', name: 'rect', points: [], styles: {}, ...overlay } as Overlay}
+        onRemove={onRemove} onClose={onClose} onChange={onChange} chartRef={chartRef}
+      />,
+    );
+  }
 
   beforeEach(() => {
     vi.clearAllMocks();
+    useChartStyleStore.setState({ drawingAppearances: {} });
   });
 
-  it('renders correctly with object properties', () => {
-    render(<OverlayEditor {...defaultProps} />);
-    expect(screen.getByText('Object Properties')).toBeInTheDocument();
-    expect(screen.getByText('Remove Drawing')).toBeInTheDocument();
+  it('shows the colors of the selected drawing', () => {
+    renderEditor({ styles: { line: { color: 'rgba(255, 0, 0, 0.5)' }, polygon: { color: 'rgba(0, 255, 0, 0.2)' } } });
+    expect(screen.getByText('Rectangle')).toBeInTheDocument();
+    expect(screen.getByLabelText('Line color')).toHaveValue('#ff0000');
+    expect(screen.getByLabelText('Background color')).toHaveValue('#00ff00');
+    expect(screen.queryByLabelText('Font')).not.toBeInTheDocument();
   });
 
-  it('changes color and updates chart overlay', () => {
-    render(<OverlayEditor {...defaultProps} />);
-    
-    // Find the color input by its display type or role (actually there is no explicit label wrapping the input cleanly, so we can use container search or query by type)
-    const colorInput = document.querySelector('input[type="color"]') as HTMLInputElement;
-    fireEvent.change(colorInput, { target: { value: '#ff0000' } });
+  it('changes border and background separately and remembers them for the tool', () => {
+    renderEditor({});
+    fireEvent.change(screen.getByLabelText('Line color'), { target: { value: '#ff0000' } });
+    fireEvent.change(screen.getByLabelText('Background color'), { target: { value: '#00ff00' } });
+    fireEvent.change(screen.getByLabelText('Line style'), { target: { value: 'dashed' } });
 
-    expect(mockOnColorChange).toHaveBeenCalledWith('#ff0000');
-    expect(mockOverrideOverlay).toHaveBeenCalledWith(expect.objectContaining({
+    expect(overrideOverlay).toHaveBeenLastCalledWith({
       id: 'overlay-123',
-      styles: expect.any(Object), // It should update lines and polygon colors
+      styles: expect.objectContaining({
+        polygon: expect.objectContaining({
+          color: 'rgba(0, 255, 0, 0.2)', borderColor: 'rgba(255, 0, 0, 1)', borderStyle: 'dashed',
+        }),
+      }),
+    });
+    expect(onChange).toHaveBeenCalledTimes(3);
+    expect(useChartStyleStore.getState().drawingAppearances.rect.style).toMatchObject({
+      lineColor: '#ff0000', fillColor: '#00ff00', lineStyle: 'dashed',
+    });
+
+    fireEvent.click(screen.getByText('Reset style'));
+    expect(screen.getByLabelText('Line color')).toHaveValue('#2196f3');
+  });
+
+  it('edits the content and font of a text drawing', () => {
+    renderEditor({ name: 'text', extendData: 'Hello World' });
+    fireEvent.change(screen.getByLabelText('Text content'), { target: { value: 'New Text' } });
+    expect(overrideOverlay).toHaveBeenLastCalledWith({ id: 'overlay-123', extendData: 'New Text' });
+
+    fireEvent.change(screen.getByLabelText('Font'), { target: { value: 'system-ui, sans-serif' } });
+    const change = overrideOverlay.mock.lastCall?.[0];
+    expect(change.styles.text.family).toBe('system-ui, sans-serif');
+    expect(change).not.toHaveProperty('extendData');
+  });
+
+  it('gives each Fibonacci level its own color', () => {
+    renderEditor({ name: 'fibonacciLine', extendData: undefined });
+    fireEvent.change(screen.getByLabelText('61.8%'), { target: { value: '#ffff00' } });
+    expect(overrideOverlay).toHaveBeenLastCalledWith(expect.objectContaining({ extendData: { 'level_0.618': '#ffff00' } }));
+  });
+
+  it('exposes only the zone colors of a trade position', () => {
+    const { container } = renderEditor({ name: 'trade', extendData: { selected: true } });
+    expect(container.querySelectorAll('input')).toHaveLength(2);
+    fireEvent.change(screen.getByLabelText('Profit zone'), { target: { value: '#0000ff' } });
+    expect(overrideOverlay).toHaveBeenLastCalledWith(expect.objectContaining({
+      extendData: { selected: true, rewardColor: '#0000ff', riskColor: '#ef4444' },
     }));
   });
 
-  it('changes opacity and updates chart overlay', () => {
-    render(<OverlayEditor {...defaultProps} />);
-    
-    const rangeInput = document.querySelector('input[type="range"]') as HTMLInputElement;
-    fireEvent.change(rangeInput, { target: { value: '0.8' } });
-
-    expect(mockOnOpacityChange).toHaveBeenCalledWith(0.8);
-    expect(mockOverrideOverlay).toHaveBeenCalled();
-  });
-
-  it('handles remove click', () => {
-    render(<OverlayEditor {...defaultProps} />);
-    
+  it('removes the drawing and closes from the button or a press outside', () => {
+    renderEditor({});
     fireEvent.click(screen.getByText('Remove Drawing'));
-    expect(mockOnRemove).toHaveBeenCalled();
-  });
-
-  it('shows text content inputs if overlay is a text object', () => {
-    const textOverlay = { ...mockOverlay, name: 'text', extendData: 'Hello World' };
-    render(<OverlayEditor {...defaultProps} overlay={textOverlay} />);
-    
-    expect(screen.getByText('Text Content')).toBeInTheDocument();
-    
-    const textInput = screen.getByDisplayValue('Hello World');
-    fireEvent.change(textInput, { target: { value: 'New Text' } });
-    
-    expect(mockOverrideOverlay).toHaveBeenCalledWith(expect.objectContaining({
-      id: 'overlay-123',
-      extendData: 'New Text',
-    }));
-  });
-
-  it('exposes customizable trade-position zone colors', () => {
-    const tradeOverlay = { ...mockOverlay, name: 'trade' };
-    render(<OverlayEditor {...defaultProps} overlay={tradeOverlay} />);
-
-    expect(screen.getByText('Profit zone')).toBeInTheDocument();
-    expect(screen.getByText('Risk zone')).toBeInTheDocument();
-    expect(document.querySelectorAll('input[type="color"]')).toHaveLength(2);
-    expect(document.querySelector('input[type="range"]')).not.toBeInTheDocument();
-  });
-
-  it('handles close button click', () => {
-    render(<OverlayEditor {...defaultProps} />);
-    // The close button has an X icon inside, we can find it by looking for the closest button
-    const closeBtn = document.querySelector('button.text-slate-400') as HTMLButtonElement;
-    fireEvent.click(closeBtn);
-    expect(mockOnClose).toHaveBeenCalled();
+    expect(onRemove).toHaveBeenCalledTimes(1);
+    fireEvent.pointerDown(screen.getByLabelText('Line color'));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.pointerDown(document.body);
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });

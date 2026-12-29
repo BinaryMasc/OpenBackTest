@@ -5,6 +5,7 @@ import { visibleBars, type VisibleSeries } from '../utils/series';
 import { getSymbolKey } from '../lib/symbols';
 import { registerCustomOverlays } from '../lib/chart/overlays';
 import { CANDLE_PANE_ID } from '../lib/chart/constants';
+import { CHART_FONT_FAMILY } from '../lib/chart/fonts';
 import { registerCustomIndicators } from '../lib/chart/customIndicators';
 import { registerFutureTimeAxis, unregisterFutureTimeAxis, X_AXIS_PANE_ID } from '../lib/chart/timeAxis';
 import { useChartStyleStore } from '../store/useChartStyleStore';
@@ -66,24 +67,27 @@ export function useChart({ containerId, symbol = '', series, timeframe, preserve
             downWickColor: currentStyle.downWickColor,
           },
           tooltip: {
-            text: { family: '"Fira Sans", sans-serif' }
+            text: { family: CHART_FONT_FAMILY }
           }
         },
         xAxis: {
-          tickText: { family: '"Fira Sans", sans-serif' }
+          tickText: { family: CHART_FONT_FAMILY }
         },
         yAxis: {
-          tickText: { family: '"Fira Sans", sans-serif' }
+          tickText: { family: CHART_FONT_FAMILY }
         },
         crosshair: {
-          horizontal: { text: { family: '"Fira Sans", sans-serif' } },
-          vertical: { text: { family: '"Fira Sans", sans-serif' } }
+          horizontal: { text: { family: CHART_FONT_FAMILY } },
+          vertical: { text: { family: CHART_FONT_FAMILY } }
         },
         indicator: {
           tooltip: {
             showRule: TooltipShowRule.None,
-            text: { family: '"Fira Sans", sans-serif' }
+            text: { family: CHART_FONT_FAMILY }
           },
+        },
+        overlay: {
+          text: { family: CHART_FONT_FAMILY }
         },
       });
 

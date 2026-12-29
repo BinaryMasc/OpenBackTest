@@ -1,6 +1,9 @@
+import '../localStorageStub';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useDrawingTools } from '../../src/hooks/useDrawingTools';
+import { useChartStyleStore } from '../../src/store/useChartStyleStore';
+import { getDefaultAppearance } from '../../src/lib/chart/drawingAppearance';
 import type { Chart } from 'klinecharts';
 
 describe('useDrawingTools', () => {
@@ -16,6 +19,7 @@ describe('useDrawingTools', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    useChartStyleStore.setState({ drawingAppearances: {} });
 
     mockChart = {
       createOverlay: vi.fn().mockReturnValue('overlay-123'),
@@ -41,9 +45,6 @@ describe('useDrawingTools', () => {
     const { result } = renderHook(() => useDrawingTools({
       chartRef,
       containerRef,
-      overlayColor: '#ffffff',
-      overlayOpacity: 1,
-      overlayFontSize: 12,
       onOverlayCreated,
       onOverlaySelected,
     }));
@@ -55,9 +56,6 @@ describe('useDrawingTools', () => {
     const { result } = renderHook(() => useDrawingTools({
       chartRef,
       containerRef,
-      overlayColor: '#ffffff',
-      overlayOpacity: 1,
-      overlayFontSize: 12,
       onOverlayCreated,
       onOverlaySelected,
     }));
@@ -76,9 +74,6 @@ describe('useDrawingTools', () => {
     const { result } = renderHook(() => useDrawingTools({
       chartRef,
       containerRef,
-      overlayColor: '#ffffff',
-      overlayOpacity: 1,
-      overlayFontSize: 12,
       onOverlayCreated,
       onOverlaySelected,
     }));
@@ -98,9 +93,6 @@ describe('useDrawingTools', () => {
     const { result } = renderHook(() => useDrawingTools({
       chartRef,
       containerRef,
-      overlayColor: '#ffffff',
-      overlayOpacity: 1,
-      overlayFontSize: 12,
       onOverlayCreated,
       onOverlaySelected,
     }));
@@ -133,9 +125,6 @@ describe('useDrawingTools', () => {
     const { result } = renderHook(() => useDrawingTools({
       chartRef,
       containerRef,
-      overlayColor: '#ffffff',
-      overlayOpacity: 1,
-      overlayFontSize: 12,
       onOverlayCreated,
       onOverlaySelected,
     }));
@@ -170,9 +159,29 @@ describe('useDrawingTools', () => {
     expect(mockChart.overrideOverlay).toHaveBeenCalledWith({ id: 'overlay-123', points: expect.any(Array) });
     expect(mockChart.overrideOverlay.mock.calls[0][0].points).toHaveLength(2);
     expect(onOverlayCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 'overlay-123' }));
-    expect(result.current.activeTool).toBeNull();
+
+    // The pencil stays active for more strokes and no editor covers the chart.
+    expect(result.current.activeTool).toBe('pencil');
+    expect(onOverlaySelected).not.toHaveBeenCalled();
+    act(() => {
+      chartSurface.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      chartSurface.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+      chartSurface.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    expect(mockChart.createOverlay).toHaveBeenCalledTimes(2);
+    expect(onOverlayCreated).toHaveBeenCalledTimes(2);
+
+    // A click without a drag is not kept.
+    act(() => {
+      chartSurface.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      chartSurface.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    expect(mockChart.removeOverlay).toHaveBeenCalledWith({ id: 'overlay-123' });
+    expect(onOverlayCreated).toHaveBeenCalledTimes(2);
 
     // Once the pencil is put away the chart receives the mouse again.
+    act(() => result.current.cancelDrawing());
+    expect(result.current.activeTool).toBeNull();
     chartSurface.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     expect(chartMouseDown).toHaveBeenCalledTimes(1);
     container.remove();
@@ -186,9 +195,6 @@ describe('useDrawingTools', () => {
     const props = (tick: number) => ({
       chartRef,
       containerRef,
-      overlayColor: '#ffffff',
-      overlayOpacity: 1,
-      overlayFontSize: 12,
       // Live data re-renders the chart and recreates these on every tick.
       onOverlayCreated: (overlay: unknown) => onOverlayCreated(overlay, tick),
       onOverlayChanged: vi.fn(),
@@ -219,8 +225,32 @@ describe('useDrawingTools', () => {
     // The finished stroke goes to the callbacks of the latest render.
     expect(onOverlayCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 'overlay-123' }), 5);
     expect(mockChart.setScrollEnabled).toHaveBeenLastCalledWith(true);
-    expect(result.current.activeTool).toBeNull();
+    expect(result.current.activeTool).toBe('pencil');
+
+    // Cancelling in the middle of a stroke keeps what was drawn.
+    act(() => {
+      container.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      container.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+    });
+    act(() => result.current.cancelDrawing());
+    expect(onOverlayCreated).toHaveBeenCalledTimes(2);
+    expect(mockChart.setScrollEnabled).toHaveBeenLastCalledWith(true);
     container.remove();
+  });
+
+  it('starts each drawing with the last appearance chosen for its tool', () => {
+    const appearance = getDefaultAppearance('rect');
+    useChartStyleStore.getState().setDrawingAppearance('rect', {
+      ...appearance, style: { ...appearance.style, lineColor: '#ff0000', fillColor: '#00ff00', fillOpacity: 0.5 },
+    });
+    const { result } = renderHook(() => useDrawingTools({ chartRef, containerRef, onOverlayCreated, onOverlaySelected }));
+
+    act(() => result.current.handleToolClick('rect'));
+    act(() => result.current.handleToolClick('circle'));
+    const [rect, circle] = mockChart.createOverlay.mock.calls.map(([config]: [unknown]) => config);
+
+    expect(rect.styles.polygon).toMatchObject({ color: 'rgba(0, 255, 0, 0.5)', borderColor: 'rgba(255, 0, 0, 1)' });
+    expect(circle.styles.circle).toMatchObject({ borderColor: 'rgba(33, 150, 243, 1)' });
   });
 
   it('reports moved drawings so they can be saved', () => {
@@ -228,9 +258,6 @@ describe('useDrawingTools', () => {
     const { result } = renderHook(() => useDrawingTools({
       chartRef,
       containerRef,
-      overlayColor: '#ffffff',
-      overlayOpacity: 1,
-      overlayFontSize: 12,
       onOverlayCreated,
       onOverlayChanged,
       onOverlaySelected,
@@ -251,9 +278,6 @@ describe('useDrawingTools', () => {
     const { result } = renderHook(() => useDrawingTools({
       chartRef,
       containerRef,
-      overlayColor: '#ffffff',
-      overlayOpacity: 1,
-      overlayFontSize: 12,
       onOverlayCreated,
       onOverlaySelected,
     }));
@@ -283,9 +307,6 @@ describe('useDrawingTools', () => {
     const { result } = renderHook(() => useDrawingTools({
       chartRef,
       containerRef,
-      overlayColor: '#ffffff',
-      overlayOpacity: 1,
-      overlayFontSize: 12,
       onOverlayCreated,
       onOverlaySelected,
     }));
@@ -308,9 +329,6 @@ describe('useDrawingTools', () => {
     const { result } = renderHook(() => useDrawingTools({
       chartRef,
       containerRef,
-      overlayColor: '#ffffff',
-      overlayOpacity: 1,
-      overlayFontSize: 12,
       onOverlayCreated,
       onOverlaySelected,
     }));

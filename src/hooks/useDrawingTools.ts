@@ -1,7 +1,8 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import type { Chart, Overlay, OverlayCreate, Point } from 'klinecharts';
 import { CANDLE_PANE_ID, DRAWING_GROUP_ID, INDICATOR_RANGE_GROUP_ID } from '../lib/chart/constants';
-import { hexToRgba } from '../lib/chart/utils';
+import { resolveAppearance, toOverlayAppearance } from '../lib/chart/drawingAppearance';
+import { useChartStyleStore } from '../store/useChartStyleStore';
 import {
   clampAnchoredRangeToData,
   getAnchoredIndicatorForRangeOverlay,
@@ -12,20 +13,20 @@ import {
 interface UseDrawingToolsOptions {
   chartRef: React.RefObject<Chart | null>;
   containerRef: React.RefObject<HTMLDivElement | null>;
-  overlayColor: string;
-  overlayOpacity: number;
-  overlayFontSize: number;
   onOverlayCreated: (overlay: Overlay) => void;
   onOverlayChanged?: (overlay: Overlay) => void;
   onOverlaySelected: (overlay: Overlay | null) => void;
 }
 
+/** Styles and data of a new drawing, using the tool's last chosen appearance. */
+function newDrawingAppearance(toolName: string) {
+  const saved = useChartStyleStore.getState().drawingAppearances[toolName];
+  return toOverlayAppearance(toolName, resolveAppearance(toolName, saved));
+}
+
 export function useDrawingTools({
   chartRef,
   containerRef,
-  overlayColor,
-  overlayOpacity,
-  overlayFontSize,
   onOverlayCreated,
   onOverlayChanged,
   onOverlaySelected,
@@ -37,9 +38,9 @@ export function useDrawingTools({
   // The chart re-renders on every data tick, which hands this hook new
   // callbacks. Reading the latest values from a ref keeps the handlers and the
   // pencil listeners stable, so a long pencil stroke is not cut off mid-drag.
-  const latestRef = useRef({ overlayColor, overlayOpacity, onOverlayCreated, onOverlayChanged, onOverlaySelected });
+  const latestRef = useRef({ onOverlayCreated, onOverlayChanged, onOverlaySelected });
   useLayoutEffect(() => {
-    latestRef.current = { overlayColor, overlayOpacity, onOverlayCreated, onOverlayChanged, onOverlaySelected };
+    latestRef.current = { onOverlayCreated, onOverlayChanged, onOverlaySelected };
   });
 
   /**
@@ -90,7 +91,6 @@ export function useDrawingTools({
     setActiveTool(toolName);
     if (toolName === 'pencil') return;
 
-    const rgba = hexToRgba(overlayColor, overlayOpacity);
     const overlayId = `overlay_${Date.now()}`;
     const anchoredIndicator = getAnchoredIndicatorForRangeOverlay(toolName);
     const isAnchoredRange = anchoredIndicator !== null;
@@ -98,23 +98,21 @@ export function useDrawingTools({
       name: toolName,
       id: overlayId,
       groupId: isAnchoredRange ? INDICATOR_RANGE_GROUP_ID : DRAWING_GROUP_ID,
-      extendData: toolName === 'text' ? 'Text' : undefined,
-      styles: {
-        line: { color: rgba },
-        polygon: { color: rgba, borderSize: 1, borderColor: rgba },
-        circle: { color: rgba },
-        text: toolName === 'text' ? { color: overlayColor, size: overlayFontSize } : undefined,
-      },
+      // The indicator that owns an anchored range chooses its color.
+      ...(anchoredIndicator
+        ? { extendData: { label: getAnchoredRangeLabel(anchoredIndicator) } }
+        : newDrawingAppearance(toolName)),
+      ...(toolName === 'text' && { extendData: 'Text' }),
       onDrawEnd: (event: { overlay: Overlay }) => {
         drawingIdRef.current = null;
         const overlay = isAnchoredRange
           ? clampAnchoredRangeToData(chart, event.overlay)
           : event.overlay;
         if (!isAnchoredRange) {
-          onOverlaySelected(overlay);
+          latestRef.current.onOverlaySelected(overlay);
           selectedForDeleteRef.current = overlay.id;
         }
-        onOverlayCreated(overlay);
+        latestRef.current.onOverlayCreated(overlay);
         setActiveTool(null);
         return true;
       },
@@ -130,16 +128,9 @@ export function useDrawingTools({
       ...(!isAnchoredRange && createDrawingHandlers()),
     };
 
-    if (toolName === 'trade') {
-      config.extendData = { rewardColor: '#22c55e', riskColor: '#ef4444' };
-    }
-    if (anchoredIndicator) {
-      config.extendData = { label: getAnchoredRangeLabel(anchoredIndicator), color: overlayColor };
-    }
-
     drawingIdRef.current = overlayId;
     chart.createOverlay(config);
-  }, [activeTool, cancelDrawing, chartRef, createDrawingHandlers, overlayColor, overlayOpacity, overlayFontSize, onOverlaySelected, onOverlayCreated]);
+  }, [activeTool, cancelDrawing, chartRef, createDrawingHandlers]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -177,14 +168,12 @@ export function useDrawingTools({
       chart.setScrollEnabled(false);
       isDrawing = true;
       currentPoints = [point];
-      const { overlayColor: color, overlayOpacity: opacity } = latestRef.current;
-      const rgba = hexToRgba(color, opacity);
       pencilOverlayId = chart.createOverlay(
         {
           name: 'pencil',
           groupId: DRAWING_GROUP_ID,
           points: currentPoints,
-          styles: { line: { color: rgba, size: 2 } },
+          ...newDrawingAppearance('pencil'),
           ...createDrawingHandlers(),
         },
         CANDLE_PANE_ID
@@ -203,16 +192,20 @@ export function useDrawingTools({
     const finishStroke = () => {
       if (!isDrawing) return;
       const overlay = pencilOverlayId ? chart.getOverlayById(pencilOverlayId) : null;
+      const isStroke = currentPoints.length > 1;
       isDrawing = false;
       pencilOverlayId = null;
       currentPoints = [];
       chart.setScrollEnabled(true);
-      if (overlay) {
-        latestRef.current.onOverlaySelected(overlay);
-        selectedForDeleteRef.current = overlay.id;
-        latestRef.current.onOverlayCreated(overlay);
+      if (!overlay) return;
+      if (!isStroke) {
+        // A click without a drag leaves nothing visible to keep.
+        chart.removeOverlay({ id: overlay.id });
+        return;
       }
-      setActiveTool(null);
+      // The pencil stays active for the next stroke, so the editor stays closed.
+      selectedForDeleteRef.current = overlay.id;
+      latestRef.current.onOverlayCreated(overlay);
     };
 
     const handleMouseUp = (e: MouseEvent) => {
@@ -230,7 +223,8 @@ export function useDrawingTools({
       container.removeEventListener('mousemove', handleMouseMove, capture);
       container.removeEventListener('mouseup', handleMouseUp, capture);
       container.removeEventListener('mouseleave', finishStroke);
-      if (isDrawing) chart.setScrollEnabled(true);
+      // Putting the pencil away mid-stroke keeps what was drawn.
+      finishStroke();
     };
   }, [activeTool, chartRef, containerRef, createDrawingHandlers]);
 

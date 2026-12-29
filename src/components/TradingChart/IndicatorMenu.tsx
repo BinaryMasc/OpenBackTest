@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { ChartNoAxesCombined, ChevronRight, Search } from 'lucide-react';
+import { useClickOutside } from '../../hooks/useClickOutside';
 import { INDICATORS_LIST } from '../../lib/chart/constants';
 import { getCustomIndicator } from '../../lib/chart/customIndicators';
 
@@ -30,14 +31,8 @@ export function IndicatorMenu({ onAdd, context }: { onAdd: (name: string) => voi
   const terms = query.trim().toLowerCase().split(/\s+/);
   const matches = indicators.filter(({ searchText }) => terms.every(term => searchText.includes(term)));
 
-  useEffect(() => {
-    if (!open) return;
-    function dismiss(event: PointerEvent) {
-      if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
-    }
-    document.addEventListener('pointerdown', dismiss);
-    return () => document.removeEventListener('pointerdown', dismiss);
-  }, [open]);
+  const dismiss = useCallback(() => setOpen(false), []);
+  useClickOutside(root, dismiss, open);
 
   function close() {
     setOpen(false);

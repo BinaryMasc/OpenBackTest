@@ -1,15 +1,6 @@
 import type { CustomIndicatorDefinition } from '../../lib/chart/indicatorDefinition';
 import type { IndicatorChanges, IndicatorInstance } from '../../types/indicatorTypes';
-
-function ColorField({ label, value, onChange }: { label: string; value: string; onChange: (color: string) => void }) {
-  return (
-    <label className="flex flex-col gap-1 text-xs text-slate-400">
-      {label}
-      <input type="color" value={value} onChange={e => onChange(e.target.value)}
-        className="w-full h-8 cursor-pointer rounded bg-dark-700 border border-dark-600" />
-    </label>
-  );
-}
+import { ColorField, OpacityField } from './AppearanceInputs';
 
 interface AppearanceProps {
   instance: IndicatorInstance;
@@ -35,11 +26,7 @@ export function IndicatorAppearanceFields({ instance, definition, onChange }: Ap
           </label>
         );
       })}
-      <label className="flex flex-col gap-1 text-xs text-slate-400">
-        Opacity ({Math.round(instance.opacity * 100)}%)
-        <input type="range" min="0.1" max="1" step="0.1" value={instance.opacity}
-          onChange={e => onChange({ opacity: e.target.valueAsNumber })} className="w-full accent-primary-500" />
-      </label>
+      <OpacityField value={instance.opacity} onChange={opacity => onChange({ opacity })} />
     </>
   );
 }

@@ -12,6 +12,7 @@ import { DrawingToolbar } from './DrawingToolbar';
 import { IndicatorProperties } from './IndicatorProperties';
 import { IndicatorLegend } from './IndicatorLegend';
 import { OverlayEditor } from './OverlayEditor';
+import { PencilOptions } from './PencilOptions';
 import { useTradeOverlays } from '../../hooks/useTradeOverlays';
 import { useDaySeparators } from '../../hooks/useDaySeparators';
 import { SymbolLegend } from './SymbolLegend';
@@ -97,9 +98,6 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
   const connectionWarning = isBinanceChart ? binanceHistory?.error ?? undefined : rithmicWarning;
 
   const [selectedOverlay, setSelectedOverlay] = useState<Overlay | null>(null);
-  const [overlayColor, setOverlayColor] = useState('#2196F3');
-  const [overlayOpacity, setOverlayOpacity] = useState(0.5);
-  const [overlayFontSize, setOverlayFontSize] = useState(12);
 
   const position = useTradeStore(state => state.position);
   const setTakeProfit = useTradeStore(state => state.setTakeProfit);
@@ -149,6 +147,7 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
   const handleOverlaySelected = useCallback((overlay: Overlay | null) => {
     setSelectedOverlay(overlay);
   }, []);
+  const closeOverlayEditor = useCallback(() => setSelectedOverlay(null), []);
 
   const chartSource = marketDataConnected && symbol === marketDataSymbol ? marketDataSourceId : null;
   const liveEdge = !!chartSource && !marketDataConnectionLost && !marketDataIsStale && !isLiveDataLoading
@@ -215,9 +214,6 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
   const { activeTool, handleToolClick, cancelDrawing, selectedForDeleteRef, createDrawingHandlers } = useDrawingTools({
     chartRef,
     containerRef,
-    overlayColor,
-    overlayOpacity,
-    overlayFontSize,
     onOverlayCreated: handleOverlayCreated,
     onOverlayChanged: saveDrawings,
     onOverlaySelected: handleOverlaySelected,
@@ -363,6 +359,8 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
             </div>
           )}
 
+          {activeTool === 'pencil' && <PencilOptions />}
+
           {/* Top-left indicator legend */}
           <IndicatorLegend
             instances={indicators.instances}
@@ -414,15 +412,10 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
           {/* Drawing overlay editor */}
           {selectedOverlay && (
             <OverlayEditor
+              key={selectedOverlay.id}
               overlay={selectedOverlay}
-              overlayColor={overlayColor}
-              overlayOpacity={overlayOpacity}
-              overlayFontSize={overlayFontSize}
-              onColorChange={setOverlayColor}
-              onOpacityChange={setOverlayOpacity}
-              onFontSizeChange={setOverlayFontSize}
               onRemove={handleOverlayRemove}
-              onClose={() => setSelectedOverlay(null)}
+              onClose={closeOverlayEditor}
               onChange={saveDrawings}
               chartRef={chartRef}
             />

@@ -49,11 +49,14 @@ describe('custom overlay renderers', () => {
   it('registers every custom overlay with the expected drawing step', () => {
     expect(registered.mock.calls.map(([config]) => config.name)).toEqual([
       'anchoredVWAPRange', 'anchoredVolumeProfileRange',
-      'rect', 'pencil', 'fibonacciLine', 'circle', 'text',
-      'positionLine', 'brokerLine', 'tpLine', 'slLine', 'measurement', 'trade', 'tradeArrow'
+      'rect', 'circle', 'parallelChannel', 'pencil', 'text', 'fibonacciLine', 'measurement', 'trade',
+      'positionLine', 'brokerLine', 'tpLine', 'slLine', 'tradeArrow',
     ]);
     expect(configFor('rect').totalStep).toBe(3);
+    expect(configFor('parallelChannel').totalStep).toBe(4);
     expect(configFor('pencil').totalStep).toBe(1);
+    // One click places a text; with a single step it would never be completed.
+    expect(configFor('text').totalStep).toBe(2);
     expect(configFor('measurement').totalStep).toBe(3);
     expect(configFor('trade').totalStep).toBe(4);
     expect(configFor('anchoredVWAPRange').totalStep).toBe(2);
@@ -128,12 +131,12 @@ describe('custom overlay renderers', () => {
     ]);
   });
 
-  it('draws pencil points as one solid line', () => {
+  it('draws pencil points as one line', () => {
     const config = configFor('pencil');
     expect(config.createPointFigures({ coordinates: [point(1, 2)] })).toEqual([]);
     const coordinates = [point(1, 2), point(3, 4), point(5, 6)];
     expect(config.createPointFigures({ coordinates })).toEqual([
-      { type: 'line', attrs: { coordinates }, styles: { style: 'solid' } }
+      { type: 'line', attrs: { coordinates } }
     ]);
   });
 
@@ -156,17 +159,42 @@ describe('custom overlay renderers', () => {
     expect(figures[14]).toMatchObject({ type: 'text', attrs: { text: '100.0%' } });
   });
 
+  it('draws a Fibonacci level in its own color when it has one', () => {
+    const figures = configFor('fibonacciLine').createPointFigures({
+      coordinates: [point(10, 100), point(110, 0)],
+      overlay: { styles: { line: { color: 'rgba(10, 20, 30, 0.8)' } }, extendData: { 'level_0.5': '#ff0000' } },
+    });
+    const colorOf = (label: string) => figures[figures.findIndex(figure => figure.attrs.text === label) - 1].styles?.color;
+    expect(colorOf('50.0%')).toBe('rgba(255, 0, 0, 0.8)');
+    expect(colorOf('61.8%')).toBe('rgba(10, 20, 30, 0.8)');
+  });
+
+  it('draws a channel whose second line is parallel and passes through the third point', () => {
+    const config = configFor('parallelChannel');
+    const [start, end] = [point(0, 100), point(100, 50)];
+    expect(config.createPointFigures({ coordinates: [start] })).toEqual([]);
+    expect(config.createPointFigures({ coordinates: [start, end] })).toEqual([{ type: 'line', attrs: { coordinates: [start, end] } }]);
+
+    // The base line is at y 75 where the third point is, so the offset is 30.
+    const [fill, lines] = config.createPointFigures({ coordinates: [start, end, point(50, 105)] });
+    const parallel = [{ x: 0, y: 130 }, { x: 100, y: 80 }];
+    expect(fill.attrs.coordinates).toEqual([start, end, parallel[1], parallel[0]]);
+    expect(lines.attrs).toEqual([{ coordinates: [start, end] }, { coordinates: parallel }]);
+
+    const [, vertical] = config.createPointFigures({ coordinates: [point(10, 0), point(10, 80), point(40, 20)] });
+    expect(vertical.attrs).toMatchObject([{}, { coordinates: [{ x: 40, y: 0 }, { x: 40, y: 80 }] }]);
+  });
+
   it('draws a circle with the radius from its two points', () => {
     const config = configFor('circle');
     expect(config.createPointFigures({ coordinates: [point(1, 1)] })).toEqual([]);
     const figures = config.createPointFigures({
       coordinates: [point(10, 20), point(13, 24)],
-      overlay: { styles: { circle: { color: '#abc' } } }
     });
     expect(figures).toEqual([{
       type: 'circle',
       attrs: { x: 10, y: 20, r: 5 },
-      styles: { color: '#abc', style: 'stroke_fill' }
+      styles: { style: 'stroke_fill' }
     }]);
   });
 
@@ -180,8 +208,12 @@ describe('custom overlay renderers', () => {
     expect(figures[0]).toMatchObject({
       type: 'text',
       attrs: { x: 12, y: 30, text: 'Entry', align: 'left', baseline: 'top' },
-      styles: { color: '#ff0', size: 18, backgroundColor: 'transparent' }
+      styles: { backgroundColor: 'transparent' }
     });
+    const [filled] = config.createPointFigures({
+      coordinates: [point(12, 30)], overlay: { extendData: 'Entry', styles: { text: { backgroundColor: '#123456' } } },
+    });
+    expect(filled.styles).toEqual({ backgroundColor: '#123456' });
   });
 
   it.each([

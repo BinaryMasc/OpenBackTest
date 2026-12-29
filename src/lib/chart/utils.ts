@@ -14,6 +14,25 @@ export function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+export interface ParsedColor {
+  /** Six-digit hex color, as used by color inputs. */
+  color: string;
+  opacity: number;
+}
+
+/** Reads a hex, rgb() or rgba() color. Returns null for anything else, such as a gradient. */
+export function parseColor(value: unknown): ParsedColor | null {
+  if (typeof value !== 'string') return null;
+  if (/^#[\da-f]{6}$/i.test(value)) return { color: value, opacity: 1 };
+  if (/^#[\da-f]{3}$/i.test(value)) {
+    return { color: `#${[...value.slice(1)].map(digit => digit + digit).join('')}`, opacity: 1 };
+  }
+  const match = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)$/i.exec(value);
+  if (!match) return null;
+  const channels = match.slice(1, 4).map(channel => Math.min(255, Number(channel)).toString(16).padStart(2, '0'));
+  return { color: `#${channels.join('')}`, opacity: match[4] === undefined ? 1 : Math.min(1, Number(match[4])) };
+}
+
 /** Indicators drawn in their own pane below the candles. */
 const OSCILLATOR_INDICATORS = new Set(['VOL', 'RSI', 'MACD', 'ATR']);
 
