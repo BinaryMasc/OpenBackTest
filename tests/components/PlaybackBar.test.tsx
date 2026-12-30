@@ -77,7 +77,7 @@ describe('PlaybackBar', () => {
   });
 
   it('previews the date while dragging and seeks only on release', () => {
-    const minute = 1_735_689_600; // 2025-01-01 00:00 UTC
+    const minute = new Date(2025, 0, 1).getTime() / 1000; // midnight in the browser timezone
     useBacktestStore.setState({
       rawData: Array.from({ length: 10 }).map((_, i) => ({ time: minute + i * 60, open: 1, high: 2, low: 0, close: 1, volume: 10 })),
       currentIndex: 2,

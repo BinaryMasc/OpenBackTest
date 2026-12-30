@@ -1,4 +1,5 @@
 import { useBacktestStore } from '../../store/useBacktestStore';
+import { getUtcOffsetLabel, LOCAL_TIMEZONE } from '../../utils/time';
 
 const localDateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'medium' });
 
@@ -11,7 +12,10 @@ export function CurrentTickTime() {
 
   return (
     <div className="bg-dark-900 p-3 rounded-lg border border-dark-700">
-      <div className="text-slate-400 text-xs mb-1">Current Tick Time</div>
+      <div className="flex justify-between text-slate-400 text-xs mb-1">
+        <span>Current Tick Time</span>
+        {time !== undefined && <span title={LOCAL_TIMEZONE}>{getUtcOffsetLabel(time)}</span>}
+      </div>
       <div className="font-mono text-emerald-400">{label}</div>
     </div>
   );

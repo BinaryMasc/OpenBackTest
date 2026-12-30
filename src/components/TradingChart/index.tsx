@@ -429,6 +429,7 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
             containerRef={containerRef}
             isLoading={isLiveDataLoading}
             connectionWarning={connectionWarning}
+            latestTime={series.last ? series.last.timestamp / 1000 : undefined}
             onFitChart={handleFitChart}
             onRefreshData={handleRefreshData}
           />

@@ -9,13 +9,9 @@ import {
   Rewind as RewindIcon
 } from 'lucide-react';
 import { useBacktestStore } from '../store/useBacktestStore';
+import { formatCandleTime } from '../utils/time';
 
 const STEP_BUTTON = 'p-1.5 rounded-lg hover:bg-dark-700 text-slate-400 hover:text-white transition-all';
-
-function formatCandleTime(seconds: number | undefined): string {
-  if (seconds === undefined) return '';
-  return new Date(seconds * 1000).toISOString().replace('T', ' ').substring(0, 16);
-}
 
 export function PlaybackBar() {
   const candleCount = useBacktestStore(state => state.rawData.length);

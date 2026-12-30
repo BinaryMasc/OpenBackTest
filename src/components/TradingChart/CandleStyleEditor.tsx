@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { X, RotateCcw } from 'lucide-react';
 import { useChartStyleStore } from '../../store/useChartStyleStore';
 import type { DaySeparatorLineStyle } from '../../lib/chart/indicators/daySeparators';
+import { LOCAL_TIMEZONE } from '../../utils/time';
 
 interface CandleStyleEditorProps {
   onClose: () => void;
@@ -23,7 +24,6 @@ function availableTimezones(): string[] {
   return zones.filter(zone => zone !== 'UTC');
 }
 
-const LOCAL_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const TIMEZONES = availableTimezones();
 
 const INPUT_CLASS = 'rounded bg-dark-700 border border-dark-600 px-1.5 py-1 text-xs text-slate-200 focus:outline-none focus:border-primary-500';

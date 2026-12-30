@@ -24,6 +24,14 @@ describe('ChartContainer loading state', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
+  it('shows the UTC offset of the time axis once there is data', () => {
+    const containerRef = { current: null } as React.RefObject<HTMLDivElement | null>;
+    const { rerender } = render(<ChartContainer id="chart-zone-test" containerRef={containerRef} />);
+    expect(screen.queryByTitle(/Chart times are in/)).not.toBeInTheDocument();
+    rerender(<ChartContainer id="chart-zone-test" containerRef={containerRef} latestTime={0} />);
+    expect(screen.getByTitle(/Chart times are in/)).toHaveTextContent(/^UTC/);
+  });
+
   it('shows a visible accessible warning when the market-data feed is unhealthy', () => {
     const containerRef = { current: null } as React.RefObject<HTMLDivElement | null>;
     render(

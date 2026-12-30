@@ -1,5 +1,6 @@
 import { useChartStyleStore } from '../../store/useChartStyleStore';
 import { AlertTriangle, ArrowRight, RefreshCw } from 'lucide-react';
+import { getUtcOffsetLabel, LOCAL_TIMEZONE } from '../../utils/time';
 
 interface ChartContainerProps {
   id: string;
@@ -7,11 +8,13 @@ interface ChartContainerProps {
   isLoading?: boolean;
   loadingMessage?: string;
   connectionWarning?: string;
+  /** Time in seconds of the latest bar, used to show the UTC offset of the time axis. */
+  latestTime?: number;
   onFitChart?: () => void;
   onRefreshData?: () => void;
 }
 
-export function ChartContainer({ id, containerRef, isLoading = false, loadingMessage = 'Loading market data', connectionWarning, onFitChart, onRefreshData }: ChartContainerProps) {
+export function ChartContainer({ id, containerRef, isLoading = false, loadingMessage = 'Loading market data', connectionWarning, latestTime, onFitChart, onRefreshData }: ChartContainerProps) {
   const backgroundColor = useChartStyleStore(state => state.backgroundColor);
 
   return (
@@ -23,6 +26,11 @@ export function ChartContainer({ id, containerRef, isLoading = false, loadingMes
       />
 
       <div className="absolute bottom-3 right-3 z-40 flex items-center gap-1 rounded-lg border border-dark-700/80 bg-dark-800/90 p-1 shadow-lg">
+        {latestTime !== undefined && (
+          <span className="px-1.5 text-[11px] text-slate-400" title={`Chart times are in ${LOCAL_TIMEZONE}`}>
+            {getUtcOffsetLabel(latestTime)}
+          </span>
+        )}
         <button
           type="button"
           onClick={onFitChart}
