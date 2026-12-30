@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import type { Chart, DomPosition, OverlayCreate, OverlayEvent } from 'klinecharts';
 import { CANDLE_PANE_ID } from '../lib/chart/constants';
+import { findDataIndex } from '../lib/chart/timeAxis';
 import { OPEN_RANGE_END } from '../lib/chart/indicators/anchoredVWAP';
 import { patchOverlayExtendData, type AnchoredRangeData, type AnchoredRangePart } from '../lib/chart/overlays';
 
@@ -34,12 +35,6 @@ interface RangeDrag {
 function patchRange(chart: Chart | null, overlayId: string, patch: AnchoredRangeData): void {
   const overlay = chart?.getOverlayById?.(overlayId);
   if (chart && overlay) patchOverlayExtendData(chart, overlay, { ...patch });
-}
-
-/** Last bar that opened at or before a timestamp, which is where the overlay draws it. */
-export function findDataIndex(dataList: { timestamp: number }[], timestamp: number): number {
-  const next = dataList.findIndex(data => data.timestamp > timestamp);
-  return next < 0 ? dataList.length - 1 : Math.max(0, next - 1);
 }
 
 /** Overlay points for a range. An open end sits on the latest bar and is not drawn. */

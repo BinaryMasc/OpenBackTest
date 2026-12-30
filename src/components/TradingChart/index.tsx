@@ -1,12 +1,15 @@
 import { useMemo, useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
-import type { Overlay } from 'klinecharts';
+import type { Overlay, Point } from 'klinecharts';
 import { useBacktestStore } from '../../store/useBacktestStore';
 import { useChart } from '../../hooks/useChart';
 import { useDrawingTools } from '../../hooks/useDrawingTools';
 import { useDrawingPersistence, type DrawingHandlers } from '../../hooks/useDrawingPersistence';
 import { useUndoRedo } from '../../hooks/useUndoRedo';
 import { getRangeOverlayId, isRangeExtended, useIndicators } from '../../hooks/useIndicators';
-import { DRAWING_GROUP_ID } from '../../lib/chart/constants';
+import { isActiveChart, releaseActiveChart, setActiveChart } from '../../lib/chart/activeChart';
+import { CANDLE_PANE_ID, DRAWING_GROUP_ID } from '../../lib/chart/constants';
+import { copyDrawing, createPastedDrawing } from '../../lib/chart/drawingClipboard';
+import { selectOverlay } from '../../lib/chart/overlaySelection';
 import { ChartContainer } from './ChartContainer';
 import { DrawingToolbar } from './DrawingToolbar';
 import { IndicatorProperties } from './IndicatorProperties';
@@ -24,7 +27,7 @@ import { BinanceService } from '../../services/binance';
 import { useContextMenu } from '../../hooks/useContextMenu';
 import { CandleStyleEditor } from './CandleStyleEditor';
 import { useChartStyleStore } from '../../store/useChartStyleStore';
-import type { Timeframe } from '../../types';
+import { TIMEFRAME_SECONDS, type Timeframe } from '../../types';
 import { EMPTY_SERIES, getNativeSeries, getVisibleSeries } from '../../utils/series';
 import type { ExecutionPosition } from '../../services/execution';
 import {
@@ -47,6 +50,14 @@ interface TradingChartProps {
 
 function isLinkedRangeOverlay(instance: IndicatorInstance, overlayId: string): boolean {
   return getRangeOverlayId(instance) === overlayId;
+}
+
+const NON_TEXT_INPUTS = new Set(['button', 'checkbox', 'color', 'file', 'radio', 'range', 'reset', 'submit']);
+
+/** Whether an element edits text, and so has its own undo, copy and paste. */
+function isTextField(target: EventTarget | null): target is HTMLElement {
+  if (target instanceof HTMLInputElement) return !NON_TEXT_INPUTS.has(target.type);
+  return target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable);
 }
 
 export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps) {
@@ -142,7 +153,7 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
     askForConfirmations
   });
 
-  const { undo, redo, recordAdd, recordRemove, clearHistory, canUndo, canRedo } = useUndoRedo();
+  const { undo, redo, recordAdd, recordRemove, recordMove, clearHistory, canUndo, canRedo } = useUndoRedo();
 
   const handleOverlaySelected = useCallback((overlay: Overlay | null) => {
     setSelectedOverlay(overlay);
@@ -156,6 +167,11 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
     symbol, sourceId: chartSource, assetType, liveEdge,
   }), [symbol, chartSource, assetType, liveEdge]);
 
+  const handleRangeMoved = useCallback((overlayId: string, before: [number, number], after: [number, number]) => {
+    const toPoints = (range: [number, number]) => range.map(timestamp => ({ timestamp }));
+    recordMove(overlayId, toPoints(before), toPoints(after));
+  }, [recordMove]);
+
   const indicators = useIndicators(chartRef, {
     chartId: id,
     context: indicatorContext,
@@ -163,10 +179,11 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
     chartReady,
     symbol,
     dataReady: series.count > 0,
+    onRangeMoved: handleRangeMoved,
   });
   useTradeOverlays(chartRef, chartReady, series.bars);
   useDaySeparators(chartRef, chartReady);
-  const { addIndicator, removeIndicator, selectedRangeRef, instances: indicatorInstances, editingInstance } = indicators;
+  const { addIndicator, removeIndicator, updateAnchoredRange, selectedRangeRef, instances: indicatorInstances, editingInstance } = indicators;
 
   const drawingHandlersRef = useRef<(() => DrawingHandlers) | null>(null);
   const handleDrawingsRestored = useCallback(() => {
@@ -211,11 +228,16 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
     recordAdd(overlay);
   }, [attachAnchoredIndicator, recordAdd, saveDrawings, trackDrawing]);
 
+  const handleOverlayMoved = useCallback((overlay: Overlay, previousPoints: Partial<Point>[]) => {
+    recordMove(overlay.id, previousPoints, overlay.points);
+  }, [recordMove]);
+
   const { activeTool, handleToolClick, cancelDrawing, selectedForDeleteRef, createDrawingHandlers } = useDrawingTools({
     chartRef,
     containerRef,
     onOverlayCreated: handleOverlayCreated,
     onOverlayChanged: saveDrawings,
+    onOverlayMoved: handleOverlayMoved,
     onOverlaySelected: handleOverlaySelected,
   });
   // Layout effects run before the persistence hook restores drawings.
@@ -266,24 +288,63 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
 
   /** Re-adds an overlay that undo or redo recreated. */
   const restoreOverlay = useCallback((overlay: Overlay) => {
-    if (!attachAnchoredIndicator(overlay)) trackDrawing(overlay.id);
-  }, [attachAnchoredIndicator, trackDrawing]);
+    if (attachAnchoredIndicator(overlay)) return;
+    trackDrawing(overlay.id);
+    if (chartRef.current) selectOverlay(chartRef.current, overlay);
+  }, [attachAnchoredIndicator, chartRef, trackDrawing]);
+
+  /** Puts an overlay where undo or redo needs it. */
+  const moveOverlay = useCallback((overlayId: string, points: Partial<Point>[]) => {
+    const chart = chartRef.current;
+    const overlay = chart?.getOverlayById(overlayId);
+    if (!chart || !overlay) return;
+    if (!isAnchoredRangeOverlay(overlay.name)) {
+      chart.overrideOverlay({ id: overlayId, points });
+      return;
+    }
+    const [start, end] = points;
+    if (start?.timestamp !== undefined && end?.timestamp !== undefined) {
+      updateAnchoredRange(overlayId, start.timestamp, end.timestamp);
+    }
+  }, [chartRef, updateAnchoredRange]);
 
   const handleUndo = useCallback(() => {
     undo(chartRef.current, overlayId => {
       setSelectedOverlay(prev => (prev?.id === overlayId ? null : prev));
       detachAnchoredIndicator(overlayId);
-    }, restoreOverlay);
+    }, restoreOverlay, moveOverlay);
     saveDrawings();
-  }, [undo, chartRef, detachAnchoredIndicator, restoreOverlay, saveDrawings]);
+  }, [undo, chartRef, detachAnchoredIndicator, moveOverlay, restoreOverlay, saveDrawings]);
 
   const handleRedo = useCallback(() => {
     redo(chartRef.current, overlay => {
       if (!isAnchoredRangeOverlay(overlay.name)) setSelectedOverlay(overlay);
       restoreOverlay(overlay);
-    }, detachAnchoredIndicator);
+    }, detachAnchoredIndicator, moveOverlay);
     saveDrawings();
-  }, [redo, chartRef, restoreOverlay, detachAnchoredIndicator, saveDrawings]);
+  }, [redo, chartRef, restoreOverlay, detachAnchoredIndicator, moveOverlay, saveDrawings]);
+
+  const intervalMs = TIMEFRAME_SECONDS[timeframe] * 1000;
+
+  const copySelectedDrawing = useCallback((): boolean => {
+    const chart = chartRef.current;
+    const overlay = selectedForDeleteRef.current ? chart?.getOverlayById(selectedForDeleteRef.current) : null;
+    return !!chart && !!overlay && copyDrawing(chart, overlay, intervalMs);
+  }, [chartRef, intervalMs, selectedForDeleteRef]);
+
+  const pasteDrawing = useCallback((): boolean => {
+    const chart = chartRef.current;
+    const config = chart && createPastedDrawing(chart, intervalMs);
+    if (!config) return false;
+    const pastedId = chart.createOverlay({ ...config, ...createDrawingHandlers() }, CANDLE_PANE_ID);
+    const overlay = typeof pastedId === 'string' ? chart.getOverlayById(pastedId) : null;
+    if (!overlay) return false;
+    handleOverlayCreated(overlay);
+    selectOverlay(chart, overlay);
+    // The next paste continues from this copy instead of landing on top of it.
+    copyDrawing(chart, overlay, intervalMs);
+    return true;
+  }, [chartRef, createDrawingHandlers, handleOverlayCreated, intervalMs]);
 
   const deleteSelectedOverlay = useCallback(() => {
     const chart = chartRef.current;
@@ -305,12 +366,24 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
 
       if (e.ctrlKey && e.shiftKey && (e.key === 'Shift' || e.key === 'Control')) {
         handleToolClick('measurement');
-      } else if (isMod && key === 'z' && !e.shiftKey) {
-        e.preventDefault();
-        handleUndo();
-      } else if (isMod && (key === 'y' || (e.shiftKey && key === 'z'))) {
-        e.preventDefault();
-        handleRedo();
+      } else if (isMod && ['z', 'y', 'c', 'v'].includes(key)) {
+        // Holding Ctrl+Shift for this shortcut has just turned the measure tool on.
+        if (key === 'z' && e.shiftKey) cancelDrawing();
+        if (e.altKey || isTextField(e.target) || !isActiveChart(id, !!isFirstChart)) return;
+        if (key === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          handleUndo();
+        } else if (key === 'z' || key === 'y') {
+          e.preventDefault();
+          handleRedo();
+        } else if (e.shiftKey) {
+          return;
+        } else if (key === 'v') {
+          if (pasteDrawing()) e.preventDefault();
+        } else if (window.getSelection()?.isCollapsed !== false && copySelectedDrawing()) {
+          // Text selected on the page is copied by the browser instead.
+          e.preventDefault();
+        }
       } else if (e.key === 'Escape') {
         cancelDrawing();
       } else if (e.key === 'Delete' && !(e.target instanceof HTMLElement && e.target.matches('input, textarea, select'))) {
@@ -319,10 +392,19 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleUndo, handleRedo, handleToolClick, cancelDrawing, deleteSelectedOverlay]);
+  }, [id, isFirstChart, handleUndo, handleRedo, handleToolClick, cancelDrawing, deleteSelectedOverlay, copySelectedDrawing, pasteDrawing]);
+
+  useEffect(() => () => releaseActiveChart(id), [id]);
+
+  /** KlineCharts cancels mouse presses, so the browser keeps the old focus and text selection. */
+  const handleChartPress = useCallback((event: React.PointerEvent) => {
+    if (!containerRef.current?.contains(event.target as Node)) return;
+    if (isTextField(document.activeElement)) document.activeElement.blur();
+    window.getSelection()?.removeAllRanges();
+  }, [containerRef]);
 
   return (
-    <div className="w-full h-full flex flex-col bg-dark-900 text-slate-300">
+    <div className="w-full h-full flex flex-col bg-dark-900 text-slate-300" onPointerDownCapture={() => setActiveChart(id)}>
       {/* Top Header Bar */}
       <div className={`h-10 border-b border-dark-700 bg-dark-800 flex items-center pr-4 shrink-0 overflow-visible z-[60] ${isFirstChart ? 'pl-14' : 'pl-4'}`}>
         <SymbolLegend chartId={id} />
@@ -341,7 +423,7 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
           indicatorContext={indicatorContext}
         />
 
-        <div className="flex-1 relative w-full h-full" onContextMenu={handleContextMenu}>
+        <div className="flex-1 relative w-full h-full" onContextMenu={handleContextMenu} onPointerDownCapture={handleChartPress}>
           <ChartContainer
             id={id}
             containerRef={containerRef}

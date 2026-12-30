@@ -50,6 +50,8 @@ interface UseIndicatorsOptions {
   symbol: string;
   dataReady?: boolean;
   context?: IndicatorContext;
+  /** Runs after the user drags an anchored range to another [start, end]. */
+  onRangeMoved?: (overlayId: string, before: [number, number], after: [number, number]) => void;
 }
 
 function selectedLevels(instance: IndicatorInstance, levels?: IndicatorLevel[]) {
@@ -136,6 +138,7 @@ export function useIndicators(
     symbol = '',
     dataReady = true,
     context,
+    onRangeMoved,
   }: Partial<UseIndicatorsOptions> = {}
 ) {
   const [instances, setInstances] = useState<IndicatorInstance[]>([]);
@@ -231,7 +234,12 @@ export function useIndicators(
       return instance ? getAnchorTimestamps(instance) : null;
     },
     onPreview: previewAnchoredRange,
-    onCommit: updateAnchoredRange,
+    onCommit: (overlayId, start, end) => {
+      const instance = findRangeInstance(overlayId);
+      const before = instance && getAnchorTimestamps(instance);
+      updateAnchoredRange(overlayId, start, end);
+      if (before) onRangeMoved?.(overlayId, before, [start, end]);
+    },
     onEdit: overlayId => setEditingInstanceId(findRangeInstance(overlayId)?.id ?? null),
     editingOverlayId: editingInstance && isAnchoredIndicator(editingInstance.name)
       ? getRangeOverlayId(editingInstance) : null,

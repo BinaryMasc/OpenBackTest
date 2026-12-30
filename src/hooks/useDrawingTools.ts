@@ -2,6 +2,7 @@ import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react
 import type { Chart, Overlay, OverlayCreate, Point } from 'klinecharts';
 import { CANDLE_PANE_ID, DRAWING_GROUP_ID, INDICATOR_RANGE_GROUP_ID } from '../lib/chart/constants';
 import { resolveAppearance, toOverlayAppearance } from '../lib/chart/drawingAppearance';
+import { selectOverlay } from '../lib/chart/overlaySelection';
 import { useChartStyleStore } from '../store/useChartStyleStore';
 import {
   clampAnchoredRangeToData,
@@ -9,13 +10,24 @@ import {
   getAnchoredRangeLabel,
   patchOverlayExtendData,
 } from '../lib/chart/overlays';
+import { clonePoints } from './useUndoRedo';
 
 interface UseDrawingToolsOptions {
   chartRef: React.RefObject<Chart | null>;
   containerRef: React.RefObject<HTMLDivElement | null>;
   onOverlayCreated: (overlay: Overlay) => void;
   onOverlayChanged?: (overlay: Overlay) => void;
+  /** Runs when a drag leaves a drawing somewhere else, with the points it had before. */
+  onOverlayMoved?: (overlay: Overlay, previousPoints: Partial<Point>[]) => void;
   onOverlaySelected: (overlay: Overlay | null) => void;
+}
+
+function isSamePoint(a: Partial<Point>, b: Partial<Point>): boolean {
+  if (a.value !== b.value) return false;
+  // Restored points have only a timestamp, and points after the last bar only an index.
+  return a.timestamp !== undefined || b.timestamp !== undefined
+    ? a.timestamp === b.timestamp
+    : a.dataIndex === b.dataIndex;
 }
 
 /** Styles and data of a new drawing, using the tool's last chosen appearance. */
@@ -29,18 +41,20 @@ export function useDrawingTools({
   containerRef,
   onOverlayCreated,
   onOverlayChanged,
+  onOverlayMoved,
   onOverlaySelected,
 }: UseDrawingToolsOptions) {
   const [activeTool, setActiveTool] = useState<string | null>(null);
   const selectedForDeleteRef = useRef<string | null>(null);
   const drawingIdRef = useRef<string | null>(null);
+  const dragStartRef = useRef<{ overlayId: string; points: Partial<Point>[] } | null>(null);
 
   // The chart re-renders on every data tick, which hands this hook new
   // callbacks. Reading the latest values from a ref keeps the handlers and the
   // pencil listeners stable, so a long pencil stroke is not cut off mid-drag.
-  const latestRef = useRef({ onOverlayCreated, onOverlayChanged, onOverlaySelected });
+  const latestRef = useRef({ onOverlayCreated, onOverlayChanged, onOverlayMoved, onOverlaySelected });
   useLayoutEffect(() => {
-    latestRef.current = { onOverlayCreated, onOverlayChanged, onOverlaySelected };
+    latestRef.current = { onOverlayCreated, onOverlayChanged, onOverlayMoved, onOverlaySelected };
   });
 
   /**
@@ -48,7 +62,7 @@ export function useDrawingTools({
    * drawings, so every drawing behaves and saves the same way.
    */
   const createDrawingHandlers = useCallback((): Pick<OverlayCreate,
-    'onSelected' | 'onDeselected' | 'onDoubleClick' | 'onPressedMoveEnd'> => ({
+    'onSelected' | 'onDeselected' | 'onDoubleClick' | 'onPressedMoveStart' | 'onPressedMoveEnd'> => ({
     onSelected: (event: { overlay: Overlay }) => {
       selectedForDeleteRef.current = event.overlay.id;
       const chart = chartRef.current;
@@ -67,7 +81,18 @@ export function useDrawingTools({
       latestRef.current.onOverlaySelected(event.overlay);
       return true;
     },
+    onPressedMoveStart: (event: { overlay: Overlay }) => {
+      dragStartRef.current = { overlayId: event.overlay.id, points: clonePoints(event.overlay.points) };
+      return true;
+    },
     onPressedMoveEnd: (event: { overlay: Overlay }) => {
+      const start = dragStartRef.current;
+      dragStartRef.current = null;
+      // A plain click also ends here, without having moved anything.
+      if (start?.overlayId === event.overlay.id
+        && start.points.some((point, index) => !isSamePoint(point, event.overlay.points[index]))) {
+        latestRef.current.onOverlayMoved?.(event.overlay, start.points);
+      }
       latestRef.current.onOverlayChanged?.(event.overlay);
       return true;
     },
@@ -204,6 +229,7 @@ export function useDrawingTools({
         return;
       }
       // The pencil stays active for the next stroke, so the editor stays closed.
+      selectOverlay(chart, overlay);
       selectedForDeleteRef.current = overlay.id;
       latestRef.current.onOverlayCreated(overlay);
     };

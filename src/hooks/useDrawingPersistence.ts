@@ -7,7 +7,7 @@ import type { StoredDrawing } from '../store/useChartStateStore';
 import { useChartStateStore } from '../store/useChartStateStore';
 
 export type DrawingHandlers = Partial<Pick<OverlayCreate,
-  'onSelected' | 'onDeselected' | 'onDoubleClick' | 'onPressedMoveEnd'>>;
+  'onSelected' | 'onDeselected' | 'onDoubleClick' | 'onPressedMoveStart' | 'onPressedMoveEnd'>>;
 
 interface UseDrawingPersistenceOptions {
   chartRef: RefObject<Chart | null>;

@@ -115,7 +115,7 @@ npm run coverage   # Run tests with coverage report
 ```
 
 ### To-Do
-- [ ] Chart: CTRL+C and CTRL+V to copy and paste overlays.
+- [x] Chart: CTRL+C and CTRL+V to copy and paste overlays.
 - [ ] Custom Indicators (Engine): Ability to load dynamic scripts with indicators or strategies in execution-time.
 - [ ] Expert Advisors (Engine): Algorithmic trading and backtest engine integration.
 - [x] Data and trading: Live trading Binance.

@@ -46,6 +46,12 @@ export function timestampAtIndex(timestamps: readonly number[], index: number, i
   return timestamps[count - 1] + (index - count + 1) * resolveInterval(timestamps, intervalMs);
 }
 
+/** Last bar that opened at or before a timestamp, which is where the overlay draws it. */
+export function findDataIndex(dataList: { timestamp: number }[], timestamp: number): number {
+  const next = dataList.findIndex(data => data.timestamp > timestamp);
+  return next < 0 ? dataList.length - 1 : Math.max(0, next - 1);
+}
+
 /** Labels a tick with the coarsest unit that changed since the previous tick. */
 function changedUnitLabel(formatDate: FormatDate, timestamp: number, previous: number): string | null {
   for (const pattern of ['YYYY', 'YYYY-MM', 'MM-DD']) {

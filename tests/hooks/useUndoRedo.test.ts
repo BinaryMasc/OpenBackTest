@@ -80,4 +80,35 @@ describe('useUndoRedo', () => {
     // Redo a REMOVE means it should REMOVE
     expect(mockChart.removeOverlay).toHaveBeenCalledWith({ id: 'test-2' });
   });
+
+  it('undoes and redoes a move without sharing points with the overlay', () => {
+    const { result } = renderHook(() => useUndoRedo());
+    const overlay = {
+      id: 'moved', name: 'rect', groupId: 'drawing', styles: {}, points: [{ timestamp: 1, value: 10 }],
+    } as unknown as Overlay;
+    const chart = {
+      createOverlay: vi.fn(),
+      removeOverlay: vi.fn(),
+      overrideOverlay: vi.fn(({ points }) => { overlay.points = points; }),
+      getOverlayById: vi.fn(() => overlay),
+    } as unknown as Chart;
+
+    act(() => result.current.recordAdd(overlay));
+    // KlineCharts edits the same point objects during a drag.
+    const before = [{ ...overlay.points[0] }];
+    overlay.points[0].value = 20;
+    act(() => result.current.recordMove('moved', before, overlay.points));
+    overlay.points[0].value = 99;
+
+    act(() => result.current.undo(chart));
+    expect(overlay.points).toEqual([{ timestamp: 1, value: 10 }]);
+    expect(chart.removeOverlay).not.toHaveBeenCalled();
+    act(() => result.current.redo(chart));
+    expect(overlay.points).toEqual([{ timestamp: 1, value: 20 }]);
+    expect(result.current.canRedo).toBe(false);
+
+    const moveOverlay = vi.fn();
+    act(() => result.current.undo(chart, undefined, undefined, moveOverlay));
+    expect(moveOverlay).toHaveBeenCalledWith('moved', [{ timestamp: 1, value: 10 }]);
+  });
 });

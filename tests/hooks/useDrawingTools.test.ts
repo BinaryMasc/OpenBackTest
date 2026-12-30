@@ -274,6 +274,25 @@ describe('useDrawingTools', () => {
     expect(onOverlayChanged).toHaveBeenCalledWith(moved);
   });
 
+  it('reports the previous points of a drag, but not of a plain click', () => {
+    const onOverlayMoved = vi.fn();
+    const { result } = renderHook(() => useDrawingTools({
+      chartRef, containerRef, onOverlayCreated, onOverlayMoved, onOverlaySelected,
+    }));
+    const { onPressedMoveStart, onPressedMoveEnd } = result.current.createDrawingHandlers();
+    const overlay = { id: 'overlay-123', name: 'segment', points: [{ timestamp: 1, value: 10 }] };
+    const event = { overlay } as never;
+
+    onPressedMoveStart?.(event);
+    onPressedMoveEnd?.(event);
+    expect(onOverlayMoved).not.toHaveBeenCalled();
+
+    onPressedMoveStart?.(event);
+    overlay.points[0].value = 20;
+    onPressedMoveEnd?.(event);
+    expect(onOverlayMoved).toHaveBeenCalledExactlyOnceWith(overlay, [{ timestamp: 1, value: 10 }]);
+  });
+
   it('should trigger onOverlaySelected when overlay is double clicked or draw ends', () => {
     const { result } = renderHook(() => useDrawingTools({
       chartRef,
