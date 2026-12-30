@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { NumberField } from './NumberField';
 import { useTradeStore } from '../store/useTradeStore';
 import { useBacktestStore } from '../store/useBacktestStore';
 import { useChartStyleStore } from '../store/useChartStyleStore';
@@ -67,30 +68,30 @@ export function TradingPanel() {
           <div className="grid grid-cols-2 gap-2 animate-in fade-in slide-in-from-top-2 duration-200 mt-2">
             <div>
               <label className="block text-slate-400 text-[9px] uppercase font-bold mb-1">Leverage</label>
-              <input
-                type="number"
+              <NumberField
+                min={1}
                 value={leverage}
-                onChange={(e) => setLeverage(Math.max(1, parseFloat(e.target.value) || 1))}
+                onChange={setLeverage}
                 readOnly={hasTraded}
                 className="w-full bg-dark-900 border border-dark-700 rounded-md px-2 py-1.5 text-xs focus:outline-none focus:border-primary-500 disabled:opacity-50 read-only:opacity-50"
               />
             </div>
             <div>
               <label className="block text-slate-400 text-[9px] uppercase font-bold mb-1">Initial Balance</label>
-              <input
-                type="number"
+              <NumberField
+                min={1}
                 value={initialBalance}
-                onChange={(e) => setInitialBalance(Math.max(1, parseFloat(e.target.value) || 1))}
+                onChange={setInitialBalance}
                 readOnly={hasTraded}
                 className="w-full bg-dark-900 border border-dark-700 rounded-md px-2 py-1.5 text-xs focus:outline-none focus:border-primary-500 read-only:opacity-50"
               />
             </div>
             <div>
               <label className="block text-slate-400 text-[9px] uppercase font-bold mb-1">Contract Size</label>
-              <input
-                type="number"
+              <NumberField
+                min={0.0001}
                 value={contractSize}
-                onChange={(e) => setContractSize(Math.max(0.0001, parseFloat(e.target.value) || 1))}
+                onChange={setContractSize}
                 readOnly={hasTraded}
                 step="0.1"
                 className="w-full bg-dark-900 border border-dark-700 rounded-md px-2 py-1.5 text-xs focus:outline-none focus:border-primary-500 read-only:opacity-50"
@@ -111,10 +112,10 @@ export function TradingPanel() {
             */}
             <div className="col-span-2">
               <label className="block text-slate-400 text-[9px] uppercase font-bold mb-1">Fee %</label>
-              <input
-                type="number"
+              <NumberField
+                min={0}
                 value={feePercent}
-                onChange={(e) => setFeePercent(Math.max(0, parseFloat(e.target.value) || 0))}
+                onChange={setFeePercent}
                 readOnly={hasTraded}
                 step="0.01"
                 className="w-full bg-dark-900 border border-dark-700 rounded-md px-2 py-1.5 text-xs focus:outline-none focus:border-primary-500 read-only:opacity-50"
@@ -184,13 +185,13 @@ export function TradingPanel() {
           </span>
         </div>
         <div className="flex gap-2">
-          <input
-            type="number"
+          <NumberField
+            min={0.01}
             value={orderSize}
-            onChange={(e) => setOrderSize(Math.max(0.01, parseFloat(e.target.value) || 0))}
+            onChange={setOrderSize}
             className="flex-1 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary-500 transition-colors disabled:opacity-50"
             step="0.1"
-            min="0.01"
+            aria-label="Position Size"
             disabled={isBlown}
           />
         </div>
