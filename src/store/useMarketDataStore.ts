@@ -302,6 +302,14 @@ export const useMarketDataStore = create<MarketDataState>((set, get) => {
       set({ statusSubscriptionRef: statusSubscription });
       startStaleDataMonitor();
 
+      // Names are only informative, so the chart does not wait for them.
+      void connection.fetchSymbolNames?.().then(names => {
+        if (get().connectionRef !== connection) return;
+        set(state => ({
+          symbols: state.symbols.map(item => ({ ...item, displayName: names.get(item.symbol) ?? item.displayName })),
+        }));
+      }).catch(error => console.warn('Could not load symbol names', error));
+
       const firstSymbol = symbols[0]?.symbol;
       if (firstSymbol) {
         await get().setSymbol(firstSymbol);

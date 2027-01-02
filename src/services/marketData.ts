@@ -30,6 +30,11 @@ export interface MarketDataConnection {
   readonly sourceName: string;
 
   listSymbols: () => Promise<MarketSymbol[]>;
+  /**
+   * Optional full names by symbol, for providers that load them separately.
+   * They are requested after connecting, so they never delay the chart.
+   */
+  fetchSymbolNames?: () => Promise<ReadonlyMap<string, string>>;
   fetchHistoricalCandles: (symbol: string, interval?: string, limit?: number, signal?: AbortSignal) => Promise<Candle[]>;
   subscribeCandles: (
     symbol: string,

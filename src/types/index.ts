@@ -20,6 +20,7 @@ export interface Candle {
  */
 export interface MarketSymbol {
   symbol: string;
+  /** Full name, such as "Bitcoin" for BTCUSDT. */
   displayName?: string;
   exchange?: string;
   assetType?: 'spot' | 'crypto-perpetual' | 'futures' | 'unknown';

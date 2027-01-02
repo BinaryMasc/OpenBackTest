@@ -1,3 +1,5 @@
+import type { MarketSymbol } from '../types';
+
 /**
  * Broker symbols may carry an exchange suffix (e.g. "NQZ5.CME") while the
  * chart uses the bare contract. Treat both spellings as the same instrument.
@@ -7,6 +9,11 @@ export function sameSymbol(left: string, right: string): boolean {
   const normalizedRight = right.trim().toUpperCase();
   return normalizedLeft === normalizedRight
     || normalizedLeft.split('.')[0] === normalizedRight.split('.')[0];
+}
+
+/** Full name of an instrument, such as "Bitcoin", when it adds something to the symbol. */
+export function getSymbolName({ symbol, displayName }: MarketSymbol): string | undefined {
+  return displayName && !sameSymbol(displayName, symbol) ? displayName : undefined;
 }
 
 /** Storage key for per-symbol state; empty symbols share a default bucket. */

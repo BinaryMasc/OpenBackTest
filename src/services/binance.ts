@@ -1,5 +1,6 @@
 import { TIMEFRAME_SECONDS, type Candle, type MarketSymbol, type Timeframe } from '../types';
 import type { MarketDataConnection, MarketDataSource } from './marketData';
+import { fetchCoinNames, getContractName, type NamedContract } from './binanceNames';
 
 const SOURCE_ID = 'binance';
 const SOURCE_NAME = 'Binance Futures';
@@ -14,8 +15,7 @@ export function getDefaultBinanceHistoryLimit(timeframe: Timeframe): number {
 const MAX_MISSED_CANDLES = 10_000;
 
 interface BinanceExchangeInfo {
-  symbols: Array<{
-    symbol: string;
+  symbols: Array<NamedContract & {
     contractType: string;
     status: string;
   }>;
@@ -24,16 +24,24 @@ interface BinanceExchangeInfo {
 /** Index 9 is the volume bought by takers. */
 type BinanceKline = [number, string, string, string, string, string, number?, string?, number?, string?, ...unknown[]];
 
-const createBinanceConnection = (): MarketDataConnection => ({
+const createBinanceConnection = (contracts: NamedContract[] = []): MarketDataConnection => ({
   sourceId: SOURCE_ID,
   sourceName: SOURCE_NAME,
 
   listSymbols: async (): Promise<MarketSymbol[]> => {
-    const symbols = await BinanceService.fetchFuturesSymbols();
-    return symbols.map(symbol => ({
-      symbol,
-      displayName: symbol,
+    contracts = await BinanceService.fetchFuturesContracts();
+    return contracts.map(contract => ({
+      symbol: contract.symbol,
+      displayName: getContractName(contract),
       assetType: 'crypto-perpetual'
+    }));
+  },
+
+  fetchSymbolNames: async () => {
+    const coinNames = await fetchCoinNames();
+    return new Map(contracts.flatMap(contract => {
+      const name = getContractName(contract, coinNames);
+      return name ? [[contract.symbol, name] as const] : [];
     }));
   },
 
@@ -50,7 +58,7 @@ const createBinanceConnection = (): MarketDataConnection => ({
 });
 
 export const BinanceService: MarketDataSource & {
-  fetchFuturesSymbols: () => Promise<string[]>;
+  fetchFuturesContracts: () => Promise<NamedContract[]>;
   fetchHistoricalKlines: (symbol: string, interval?: string, limit?: number, signal?: AbortSignal) => Promise<Candle[]>;
   startLiveCandlePolling: (
     symbol: string,
@@ -64,14 +72,13 @@ export const BinanceService: MarketDataSource & {
   connect: async () => createBinanceConnection(),
 
   /**
-   * Fetches trading perpetual futures symbols from Binance
+   * Fetches the perpetual futures contracts trading on Binance
    */
-  async fetchFuturesSymbols(): Promise<string[]> {
+  async fetchFuturesContracts(): Promise<NamedContract[]> {
     const response = await fetch('https://fapi.binance.com/fapi/v1/exchangeInfo');
     const data = await response.json() as BinanceExchangeInfo;
     return data.symbols
-      .filter(s => (s.contractType === 'PERPETUAL' || s.contractType === 'TRADIFI_PERPETUAL') && s.status === 'TRADING')
-      .map(s => s.symbol);
+      .filter(s => (s.contractType === 'PERPETUAL' || s.contractType === 'TRADIFI_PERPETUAL') && s.status === 'TRADING');
   },
 
   /**
