@@ -131,7 +131,8 @@ export function useChart({ containerId, symbol = '', series, timeframe, preserve
 
       saveViewState = () => {
         const currentSymbol = symbolRef.current;
-        if (!currentSymbol) return;
+        // An empty chart reports a view at bar zero, which would replace the saved one.
+        if (!currentSymbol || chart.getDataList().length === 0) return;
         const visibleRange = chart.getVisibleRange();
         const barSpace = chart.getBarSpace();
         if (!Number.isFinite(barSpace) || !Number.isFinite(visibleRange.to)) return;
@@ -164,7 +165,8 @@ export function useChart({ containerId, symbol = '', series, timeframe, preserve
   useEffect(() => {
     const chart = chartRef.current;
     const restoreKey = `${getSymbolKey(symbol)}:${containerId}:${timeframe}`;
-    if (timeframe !== prevTimeframeRef.current) {
+    // Picking a timeframe moves to the latest bar. Loading a symbol can also change it, but restores the view.
+    if (timeframe !== prevTimeframeRef.current && symbol === prevSymbolRef.current) {
       restoredViewKeyRef.current = restoreKey;
       return;
     }
