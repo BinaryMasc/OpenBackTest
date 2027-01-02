@@ -3,6 +3,8 @@ import { X, RotateCcw } from 'lucide-react';
 import { useChartStyleStore } from '../../store/useChartStyleStore';
 import type { DaySeparatorLineStyle } from '../../lib/chart/indicators/daySeparators';
 import { LOCAL_TIMEZONE } from '../../utils/time';
+import { playSound, SOUND_NAMES, type SoundName } from '../../lib/sound';
+import type { TradeSoundEvent } from '../../lib/trading/tradeSoundSettings';
 
 interface CandleStyleEditorProps {
   onClose: () => void;
@@ -25,6 +27,11 @@ function availableTimezones(): string[] {
 }
 
 const TIMEZONES = availableTimezones();
+
+const SOUND_EVENTS: Array<{ event: TradeSoundEvent; label: string }> = [
+  { event: 'fill', label: 'Trade executed' },
+  { event: 'order', label: 'Order placed' },
+];
 
 const INPUT_CLASS = 'rounded bg-dark-700 border border-dark-600 px-1.5 py-1 text-xs text-slate-200 focus:outline-none focus:border-primary-500';
 
@@ -58,7 +65,17 @@ function Divider() {
 export function CandleStyleEditor({ onClose }: CandleStyleEditorProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const style = useChartStyleStore();
-  const { setColors, setDaySeparator, daySeparator } = style;
+  const { setColors, setDaySeparator, daySeparator, setTradeSounds, tradeSounds } = style;
+
+  const chooseSound = (event: TradeSoundEvent, sound: SoundName | 'none') => {
+    setTradeSounds({ [event]: sound });
+    if (sound !== 'none') playSound(sound, tradeSounds.volume);
+  };
+
+  const previewVolume = () => {
+    const sound = [tradeSounds.fill, tradeSounds.order].find(name => name !== 'none');
+    if (sound) playSound(sound, tradeSounds.volume);
+  };
 
   // Close on click outside
   useEffect(() => {
@@ -181,6 +198,53 @@ export function CandleStyleEditor({ onClose }: CandleStyleEditorProps) {
               <p className="text-[10px] leading-snug text-slate-500">
                 E.g. CME futures roll over at 17:00 America/Chicago.
               </p>
+            </>
+          )}
+        </Section>
+
+        <Divider />
+
+        <Section title="Trade Sounds" titleClass="text-slate-300">
+          <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={tradeSounds.enabled}
+              onChange={e => setTradeSounds({ enabled: e.target.checked })}
+              className="accent-primary-500"
+            />
+            Play a sound when trading
+          </label>
+
+          {tradeSounds.enabled && (
+            <>
+              {SOUND_EVENTS.map(({ event, label }) => (
+                <label key={event} className="flex items-center justify-between gap-2 text-xs text-slate-400">
+                  {label}
+                  <select
+                    value={tradeSounds[event]}
+                    onChange={e => chooseSound(event, e.target.value as SoundName | 'none')}
+                    className={`${INPUT_CLASS} capitalize`}
+                  >
+                    <option value="none">None</option>
+                    {SOUND_NAMES.map(name => <option key={name} value={name}>{name}</option>)}
+                  </select>
+                </label>
+              ))}
+
+              <label className="flex items-center justify-between gap-2 text-xs text-slate-400">
+                Volume
+                <input
+                  type="range"
+                  min="0.05"
+                  max="1"
+                  step="0.05"
+                  value={tradeSounds.volume}
+                  onChange={e => setTradeSounds({ volume: Number(e.target.value) })}
+                  onPointerUp={previewVolume}
+                  onKeyUp={previewVolume}
+                  className="w-28 accent-primary-500"
+                />
+              </label>
             </>
           )}
         </Section>

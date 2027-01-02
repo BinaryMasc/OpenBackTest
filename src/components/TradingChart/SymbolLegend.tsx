@@ -1,4 +1,4 @@
-import { Settings, Settings2, History, Check, ChevronDown, Play, Pause, ChevronRight, ChevronsRight, LayoutGrid, CalendarRange } from 'lucide-react';
+import { Settings, Settings2, History, Check, ChevronDown, Play, Pause, ChevronRight, ChevronsRight, LayoutGrid, CalendarRange, Volume2 } from 'lucide-react';
 import { useState, useRef, useEffect } from 'react';
 import { useBacktestStore } from '../../store/useBacktestStore';
 import { useMarketDataStore } from '../../store/useMarketDataStore';
@@ -48,6 +48,8 @@ export function SymbolLegend({ chartId }: SymbolLegendProps) {
   const setShowTradeHistory = useTradeStore(state => state.setShowTradeHistory);
   const showDaySeparators = useChartStyleStore(state => state.daySeparator.enabled);
   const setDaySeparator = useChartStyleStore(state => state.setDaySeparator);
+  const soundsEnabled = useChartStyleStore(state => state.tradeSounds.enabled);
+  const setTradeSounds = useChartStyleStore(state => state.setTradeSounds);
   const setEditorOpen = useChartStyleStore(state => state.setEditorOpen);
 
   const [isOpen, setIsOpen] = useState(false);
@@ -298,6 +300,20 @@ export function SymbolLegend({ chartId }: SymbolLegendProps) {
               <span>Show Day Separators</span>
             </div>
             {showDaySeparators && <Check size={14} className="text-primary-500" />}
+          </button>
+
+          <button
+            onClick={() => {
+              setTradeSounds({ enabled: !soundsEnabled });
+              setIsOpen(false);
+            }}
+            className="w-full flex items-center justify-between px-3 py-2 text-xs text-slate-300 hover:bg-primary-500/10 hover:text-primary-400 transition-colors group"
+          >
+            <div className="flex items-center gap-2">
+              <Volume2 size={14} className="text-slate-500 group-hover:text-primary-500 transition-colors" />
+              <span>Trade Sounds</span>
+            </div>
+            {soundsEnabled && <Check size={14} className="text-primary-500" />}
           </button>
 
           <button

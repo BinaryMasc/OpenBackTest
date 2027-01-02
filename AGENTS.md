@@ -33,6 +33,7 @@ Put unit and integration tests under the root `tests/` directory, mirroring the 
 - Overlay renderers live in `src/lib/chart/overlays/`: shapes, measurements, anchored ranges, and trade levels. To add a drawing tool, register its renderer in `overlays/index.ts`, describe it in `src/lib/chart/drawingTools.ts` (label, toolbar group, and the style sections or palette colors it supports), and give it an icon in `DrawingToolGroupButton.tsx`. The toolbar and the properties editor adapt to that definition. Tool names are saved with drawings, so do not rename them.
 - `src/lib/chart/drawingAppearance.ts` converts between the user's `DrawingStyle` and KlineCharts styles, and must keep reading drawings saved by older versions. Renderers inherit colors, widths, and fonts from the overlay's `styles` instead of hardcoding them. The last appearance of each tool is kept in `useChartStyleStore`.
 - `src/store/useChartStateStore.ts` persists layouts, views, indicators, and trade arrows. Do not save a view while the chart has no bars, or it reopens at the start of history. Preserve the legacy chart-only indicator lookup when changing symbol-scoped keys. `src/store/useChartStyleStore.ts` owns appearance settings, including day separators.
+- `src/services/tradeSounds.ts` plays the sound for a fill or a placed order, using the `tradeSounds` settings in `useChartStyleStore`. The trade and execution stores call it after the action succeeds. Sounds are synthesized in `src/lib/sound.ts`.
 
 ## Simulated trades and saved sessions
 

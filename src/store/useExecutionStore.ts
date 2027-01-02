@@ -20,6 +20,7 @@ import {
 import { useMarketDataStore } from './useMarketDataStore';
 import { getErrorMessage as toErrorMessage } from '../lib/errors';
 import { sameSymbol } from '../lib/symbols';
+import { playTradeSound } from '../services/tradeSounds';
 
 interface ExecutionStoreState {
   providerId: string;
@@ -126,6 +127,7 @@ export const useExecutionStore = create<ExecutionStoreState>((set, get) => {
     fillSubscription = connection.subscribeFills(fill => {
       if (get().connection !== connection || get().selectedAccountId !== accountId) return;
       set(state => ({ fills: [...state.fills, fill] }));
+      playTradeSound('fill');
       void connection.getAccountState(accountId).then(state => {
         if (get().connection === connection && get().selectedAccountId === accountId) {
           set({ accountState: state });
@@ -294,6 +296,8 @@ export const useExecutionStore = create<ExecutionStoreState>((set, get) => {
             });
           }
         }
+        // A market order is heard when it fills.
+        if (normalizedUpdate.orderType !== 'market' && normalizedUpdate.status !== 'rejected') playTradeSound('order');
         return normalizedUpdate;
       } catch (error) {
         set({ error: getErrorMessage(error) });
@@ -333,7 +337,11 @@ export const useExecutionStore = create<ExecutionStoreState>((set, get) => {
     },
 
     modifyOrder: async (order: OrderUpdate, price: number) => {
-      if (get().connection?.modifyOrder) return submit(connection => connection.modifyOrder?.(order, price));
+      if (get().connection?.modifyOrder) {
+        const moved = await submit(connection => connection.modifyOrder?.(order, price));
+        if (moved) playTradeSound('order');
+        return moved;
+      }
 
       // Without native support the order is cancelled and submitted again.
       if (!await get().cancelOrder(order.orderId)) return false;
@@ -352,7 +360,12 @@ export const useExecutionStore = create<ExecutionStoreState>((set, get) => {
 
     closePosition: (request: ClosePositionRequest) => submit(connection => connection.closePosition?.(request)),
 
-    setProtection: (request: PositionProtectionRequest) => submit(connection => connection.setProtection?.(request)),
+    setProtection: async (request: PositionProtectionRequest) => {
+      const saved = await submit(connection => connection.setProtection?.(request));
+      // Removing a TP/SL places nothing.
+      if (saved && (request.takeProfitPrice || request.stopLossPrice)) playTradeSound('order');
+      return saved;
+    },
 
     cancelAll: async (symbol?: string) => {
       const connection = get().connection;

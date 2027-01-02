@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { useBacktestStore } from './useBacktestStore';
 import { useChartStateStore } from './useChartStateStore';
+import { playTradeSound } from '../services/tradeSounds';
 import {
   applyFill,
   closeAll,
@@ -98,6 +99,7 @@ export const useTradeStore = create<TradeState>((set, get) => {
       contractSize: state.contractSize,
       feePercent: state.feePercent,
     }));
+    playTradeSound('fill');
   };
 
   return {
@@ -149,7 +151,9 @@ export const useTradeStore = create<TradeState>((set, get) => {
         contractSize: state.contractSize,
         feePercent: state.feePercent,
       });
-      if (update) set(update);
+      if (!update) return;
+      set(update);
+      playTradeSound('fill');
     },
 
     updateUnrealizedPnL: (currentPrice: number) => {
@@ -178,8 +182,14 @@ export const useTradeStore = create<TradeState>((set, get) => {
     },
 
     setOrderSize: (size: number) => set({ orderSize: size }),
-    setTakeProfit: (price: number | null) => set({ takeProfit: price }),
-    setStopLoss: (price: number | null) => set({ stopLoss: price }),
+    setTakeProfit: (price: number | null) => {
+      set({ takeProfit: price });
+      if (price !== null) playTradeSound('order');
+    },
+    setStopLoss: (price: number | null) => {
+      set({ stopLoss: price });
+      if (price !== null) playTradeSound('order');
+    },
 
     setLeverage: (val: number) => set({ leverage: val }),
     setInitialBalance: (val: number) => set({ initialBalance: val }),
