@@ -2,7 +2,7 @@
 
 [Open in browser](https://binarymasc.github.io/TradeWorkspace/)
 
-TradeWorkspace (formerly **OpenBackTest**) is an open-source browser tool for technical analysis and manual backtesting. Use it to study live charts or replay historical candles to test a trading strategy.
+TradeWorkspace (formerly **OpenBackTest**) is an open-source browser tool for technical analysis and manual backtesting. Use it to study live charts, make trades or replay historical candles to test a trading strategy.
 
 ![BTCUSDT hourly chart with market structure labels, an anchored volume profile, three projected daily candles, volume, and MACD](./public/btcusdt-analysis-demo.png)
 
