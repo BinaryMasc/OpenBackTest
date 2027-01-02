@@ -1,3 +1,6 @@
+import { useId } from 'react';
+import { ColorInput } from './ColorInput';
+
 const CONTROL_CLASS = 'w-full rounded border border-dark-700 bg-dark-700';
 
 interface FieldProps<T> {
@@ -7,12 +10,12 @@ interface FieldProps<T> {
 }
 
 export function ColorField({ label, value, onChange }: FieldProps<string>) {
+  const id = useId();
   return (
-    <label className="flex flex-col gap-1 text-xs text-slate-400">
-      {label}
-      <input type="color" value={value} onChange={event => onChange(event.target.value)}
-        className={`${CONTROL_CLASS} h-8 cursor-pointer`} />
-    </label>
+    <div className="flex min-w-0 flex-col gap-1 text-xs text-slate-400">
+      <label htmlFor={id}>{label}</label>
+      <ColorInput id={id} label={label} value={value} onChange={onChange} />
+    </div>
   );
 }
 

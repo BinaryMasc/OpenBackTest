@@ -76,7 +76,7 @@ describe('OverlayEditor', () => {
 
   it('exposes only the zone colors of a trade position', () => {
     const { container } = renderEditor({ name: 'trade', extendData: { selected: true } });
-    expect(container.querySelectorAll('input')).toHaveLength(2);
+    expect(container.querySelectorAll('input[type="color"]')).toHaveLength(2);
     fireEvent.change(screen.getByLabelText('Profit zone'), { target: { value: '#0000ff' } });
     expect(overrideOverlay).toHaveBeenLastCalledWith(expect.objectContaining({
       extendData: { selected: true, rewardColor: '#0000ff', riskColor: '#ef4444' },

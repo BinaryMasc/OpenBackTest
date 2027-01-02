@@ -1,8 +1,9 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { X, RotateCcw } from 'lucide-react';
 import { useChartStyleStore } from '../../store/useChartStyleStore';
 import type { DaySeparatorLineStyle } from '../../lib/chart/indicators/daySeparators';
 import { LOCAL_TIMEZONE } from '../../utils/time';
+import { ColorInput } from './ColorInput';
 import { playSound, SOUND_NAMES, type SoundName } from '../../lib/sound';
 import type { TradeSoundEvent } from '../../lib/trading/tradeSoundSettings';
 
@@ -45,16 +46,12 @@ function Section({ title, titleClass, children }: { title: string; titleClass: s
 }
 
 function ColorRow({ label, value, onChange }: { label: string; value: string; onChange: (color: string) => void }) {
+  const id = useId();
   return (
-    <label className="flex items-center gap-3">
-      <input
-        type="color"
-        value={value}
-        onChange={e => onChange(e.target.value)}
-        className="w-10 h-6 cursor-pointer rounded bg-dark-700 border border-dark-600 shrink-0"
-      />
-      <span className="text-xs text-slate-400">{label}</span>
-    </label>
+    <div className="flex items-center justify-between gap-2">
+      <label htmlFor={id} className="text-xs text-slate-400">{label}</label>
+      <ColorInput id={id} label={label} value={value} onChange={onChange} />
+    </div>
   );
 }
 
