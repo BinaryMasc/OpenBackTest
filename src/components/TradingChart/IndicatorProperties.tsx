@@ -3,6 +3,8 @@ import { X } from 'lucide-react';
 import type { IndicatorChanges, IndicatorInstance } from '../../types/indicatorTypes';
 import { getCustomIndicator } from '../../lib/chart/customIndicators';
 import { IndicatorAppearanceFields } from './IndicatorAppearanceFields';
+import { isOscillatorIndicator } from '../../lib/chart/utils';
+import { IndicatorAverageFields } from './IndicatorAverageFields';
 import { IndicatorParameterFields } from './IndicatorParameterFields';
 
 import type { IndicatorLevel } from '../../services/indicatorLevels';
@@ -91,6 +93,10 @@ export function IndicatorProperties({
           </label>
         )}
         <IndicatorParameterFields instance={instance} definition={definition} onChange={calcParams => update({ calcParams })} />
+        {isOscillatorIndicator(instance.name) && (
+          <IndicatorAverageFields averages={instance.averages} indicatorColor={instance.color}
+            onChange={averages => update({ averages })} />
+        )}
         <button
           onClick={() => onRemove(instance.id)}
           className="mt-1 w-full py-1.5 bg-danger/20 text-danger border border-danger/30 rounded text-sm hover:bg-danger/30 transition-colors"

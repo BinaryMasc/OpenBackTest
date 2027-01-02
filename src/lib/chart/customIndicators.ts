@@ -5,6 +5,7 @@ import { ANCHORED_VWAP_INDICATOR } from './indicators/anchoredVWAP';
 import { ATR_INDICATOR } from './indicators/atr';
 import { RSI_INDICATOR } from './indicators/rsi';
 import { VPVR_INDICATOR } from './indicators/vpvr';
+import { PANE_OVERLAY_INDICATOR } from './indicators/paneOverlay';
 import { DAY_SEPARATOR_INDICATOR } from './indicators/daySeparators';
 import { fairValueGap } from './indicators/fairValueGap';
 import { marketStructure } from './indicators/marketStructure';
@@ -14,6 +15,7 @@ import { liquiditySweeps } from './indicators/liquiditySweeps';
 
 import { bigTrades } from './indicators/bigTrades';
 import { footprint } from './indicators/footprint';
+import { cumulativeDelta, openInterest } from './indicators/derivatives';
 import { bitcoinGex, stopLiquidity } from './indicators/liveLevels';
 
 const profileParameters = [{ label: 'Rows' }, { label: 'Width %' }, { label: 'Value area %' }];
@@ -44,6 +46,8 @@ const definitions: CustomIndicatorDefinition[] = [
   stopLiquidity,
   footprint,
   bigTrades,
+  cumulativeDelta,
+  openInterest,
 ];
 
 const byName = new Map(definitions.map(definition => [definition.template.name, definition]));
@@ -75,4 +79,5 @@ export function registerCustomIndicators(): void {
   definitions.forEach(({ template }) => registerIndicator(template));
   registerIndicator(RSI_INDICATOR);
   registerIndicator(DAY_SEPARATOR_INDICATOR);
+  registerIndicator(PANE_OVERLAY_INDICATOR);
 }

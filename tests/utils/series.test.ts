@@ -35,6 +35,14 @@ describe('visible series', () => {
     expect(getBars(minutes, '1w')[1]).toMatchObject({ timestamp: monday * 1000, high: 109, close: 103, volume: 5 });
   });
 
+  it('sums aggressive buy volume only through the cursor', () => {
+    const split = candles.slice(0, 5).map(candle => ({ ...candle, time: candle.time - 300, takerBuyVolume: candle.volume / 2 }));
+    const start = Math.floor(split[0].time / 300) * 300;
+    split.forEach((candle, i) => { candle.time = start + i * 60; });
+    expect(getVisibleSeries(split, '5m', 2).last).toMatchObject({ volume: 6, takerBuyVolume: 3 });
+    expect(getBars(split, '5m')[0]).toMatchObject({ volume: 15, takerBuyVolume: 7.5 });
+  });
+
   it('caches bars per data set and timeframe', () => {
     expect(getBars(candles, '5m')).toBe(getBars(candles, '5m'));
     expect(getBars(candles, '5m')).not.toBe(getBars([...candles], '5m'));

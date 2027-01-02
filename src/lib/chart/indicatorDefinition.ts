@@ -2,6 +2,8 @@ import type { IndicatorTemplate } from 'klinecharts';
 import type { IndicatorInstance } from '../../types/indicatorTypes';
 
 import type { IndicatorLevel, LevelFeed } from '../../services/indicatorLevels';
+import type { PaneText } from './indicators/paneOverlay';
+import type { SeriesFeed } from '../../services/indicatorSeries';
 import { findOrderFlowSource } from '../../services/orderFlowRegistry';
 import type { MarketSymbol, Timeframe } from '../../types';
 
@@ -34,6 +36,8 @@ export interface IndicatorContext {
 interface IndicatorCompatibility {
   message: string;
   levelFeed?: LevelFeed;
+  /** Dated values matched to the chart's bars, so they also work during replay. */
+  seriesFeed?: SeriesFeed;
   /** Requires a registered OrderFlowSource that supports the instrument. */
   orderFlow?: boolean;
   sourceIds?: string[];
@@ -68,6 +72,8 @@ export interface CustomIndicatorDefinition {
   parameterPrefix?: (values: number[]) => (IndicatorParameter | null)[];
   parameterHelp?: string;
   rightMargin?: (params: number[], timeframe: Timeframe) => { bars: number; pixels: number } | undefined;
+  /** Latest values shown beside the name of the indicator's pane. */
+  describeValues?: (row: Record<string, unknown>, symbol: string, instance: Pick<IndicatorInstance, 'color' | 'settings'>) => PaneText[];
   formatParams?: (params: number[]) => string;
 }
 

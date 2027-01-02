@@ -179,6 +179,7 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
     chartReady,
     symbol,
     dataReady: series.count > 0,
+    firstBarTime: series.bars[0]?.timestamp,
     onRangeMoved: handleRangeMoved,
   });
   useTradeOverlays(chartRef, chartReady, series.bars);
@@ -454,6 +455,9 @@ export function TradingChart({ id, timeframe, isFirstChart }: TradingChartProps)
               if (instance.visible && definition.compatibility.orderFlow) {
                 const flow = indicators.orderFlow;
                 return flow ? `${flow.sourceName} trades · ${flow.status}` : 'Loading trades…';
+              }
+              if (instance.visible && definition.compatibility.seriesFeed) {
+                return indicators.series?.[instance.name]?.message ?? 'Loading data…';
               }
               if (instance.visible && definition.compatibility.levelFeed) {
                 const snapshot = indicators.snapshots?.[instance.name];

@@ -32,12 +32,16 @@ export function aggregateCandles(baseCandles: Candle[], targetTimeframe: Timefra
         low: candle.low,
         close: candle.close,
         volume: candle.volume,
+        ...(candle.takerBuyVolume !== undefined && { takerBuyVolume: candle.takerBuyVolume }),
       };
     } else if (currentCandle) {
       currentCandle.high = Math.max(currentCandle.high, candle.high);
       currentCandle.low = Math.min(currentCandle.low, candle.low);
       currentCandle.close = candle.close;
       currentCandle.volume += candle.volume;
+      if (candle.takerBuyVolume !== undefined) {
+        currentCandle.takerBuyVolume = (currentCandle.takerBuyVolume ?? 0) + candle.takerBuyVolume;
+      }
     }
   }
 

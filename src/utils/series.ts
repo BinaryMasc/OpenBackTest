@@ -27,6 +27,7 @@ function toBar(candle: Candle): KLineData {
     low: candle.low,
     close: candle.close,
     volume: candle.volume || 0,
+    ...(candle.takerBuyVolume !== undefined && { takerBuyVolume: candle.takerBuyVolume }),
   };
 }
 
@@ -84,6 +85,7 @@ export function getVisibleSeries(rawData: Candle[], timeframe: Timeframe, curren
     last.low = Math.min(last.low, candle.low);
     last.close = candle.close;
     last.volume = (last.volume ?? 0) + (candle.volume || 0);
+    if (candle.takerBuyVolume !== undefined) last.takerBuyVolume = (last.takerBuyVolume ?? 0) + candle.takerBuyVolume;
   }
 
   return { bars, count: lowerBound(bars, bucketStart * 1000) + 1, last };

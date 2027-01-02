@@ -5,6 +5,8 @@ export interface Candle {
   low: number;
   close: number;
   volume: number;
+  /** Volume bought by aggressive orders, when the feed reports it. */
+  takerBuyVolume?: number;
   symbol?: string;
 }
 

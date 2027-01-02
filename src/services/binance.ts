@@ -21,7 +21,8 @@ interface BinanceExchangeInfo {
   }>;
 }
 
-type BinanceKline = [number, string, string, string, string, string, ...unknown[]];
+/** Index 9 is the volume bought by takers. */
+type BinanceKline = [number, string, string, string, string, string, number?, string?, number?, string?, ...unknown[]];
 
 const createBinanceConnection = (): MarketDataConnection => ({
   sourceId: SOURCE_ID,
@@ -101,6 +102,7 @@ export const BinanceService: MarketDataSource & {
         low: parseFloat(d[3]),
         close: parseFloat(d[4]),
         volume: parseFloat(d[5]),
+        ...(d[9] !== undefined && { takerBuyVolume: parseFloat(d[9]) }),
       }));
       
       allCandles = [...parsed, ...allCandles];

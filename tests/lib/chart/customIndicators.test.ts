@@ -143,7 +143,7 @@ describe('additional custom indicators', () => {
 
   it('registers anchored VWAP, anchored volume profile, and ATR independently', () => {
     expect(new Set(registered.mock.calls.map(([indicator]) => indicator.name))).toEqual(
-      new Set(['RSI', 'VPVR', 'AVWAP', 'AVP', 'ATR', 'DAY_SEPARATOR', 'FVG', 'ChoCh-BoS', 'HTF Candle', 'Sweeps', 'BTC GEX', 'Stop Liquidity', 'Footprint', 'Big Trades']),
+      new Set(['RSI', 'PANE_OVERLAY', 'CVD', 'OI', 'VPVR', 'AVWAP', 'AVP', 'ATR', 'DAY_SEPARATOR', 'FVG', 'ChoCh-BoS', 'HTF Candle', 'Sweeps', 'BTC GEX', 'Stop Liquidity', 'Footprint', 'Big Trades']),
     );
     expect(registeredByName('AVWAP').calcParams).toEqual([]);
     expect(registeredByName('AVP').calcParams).toEqual([120, 30, 70]);

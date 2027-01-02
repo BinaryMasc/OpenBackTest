@@ -33,9 +33,15 @@ export function parseColor(value: unknown): ParsedColor | null {
   return { color: `#${channels.join('')}`, opacity: match[4] === undefined ? 1 : Math.min(1, Number(match[4])) };
 }
 
-/** Indicators drawn in their own pane below the candles. */
-const OSCILLATOR_INDICATORS = new Set(['VOL', 'RSI', 'MACD', 'ATR']);
+/** Indicators drawn in their own pane below the candles, with the value their moving averages use. */
+const OSCILLATOR_INDICATORS = new Map([
+  ['VOL', 'volume'], ['RSI', 'rsi1'], ['MACD', 'dif'], ['ATR', 'value'], ['CVD', 'close'], ['OI', 'value'],
+]);
 
 export function isOscillatorIndicator(name: string): boolean {
   return OSCILLATOR_INDICATORS.has(name);
+}
+
+export function averagedValueKey(name: string): string | undefined {
+  return OSCILLATOR_INDICATORS.get(name);
 }

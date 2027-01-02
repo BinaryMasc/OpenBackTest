@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 
-import type { Chart } from 'klinecharts';
+import type { Chart, Indicator } from 'klinecharts';
 import { LineType } from 'klinecharts';
 import type { IndicatorChanges, IndicatorInstance } from '../types/indicatorTypes';
 import {
@@ -21,11 +21,13 @@ import { getRangePoints, useAnchoredRanges } from './useAnchoredRanges';
 import { getCustomIndicator, getIndicatorEngineName } from '../lib/chart/customIndicators';
 import type { IndicatorLevel } from '../services/indicatorLevels';
 import { useIndicatorFeeds } from './useIndicatorFeeds';
+import { useIndicatorSeries } from './useIndicatorSeries';
 import { useOrderFlow } from './useOrderFlow';
 import { resolveIndicatorSettings, supportsIndicator, type IndicatorContext } from '../lib/chart/indicatorDefinition';
+import { averageFigures, PANE_OVERLAY_NAME, type PaneOverlayData } from '../lib/chart/indicators/paneOverlay';
 import { hexToRgba, isOscillatorIndicator } from '../lib/chart/utils';
 import { useProjectionMargin } from './useProjectionMargin';
-import type { Timeframe } from '../types';
+import { TIMEFRAME_SECONDS, type Timeframe } from '../types';
 import { getSymbolKey } from '../lib/symbols';
 import { useChartStateStore } from '../store/useChartStateStore';
 
@@ -49,6 +51,8 @@ interface UseIndicatorsOptions {
   chartReady: boolean;
   symbol: string;
   dataReady?: boolean;
+  /** Timestamp of the first bar, in milliseconds. */
+  firstBarTime?: number;
   context?: IndicatorContext;
   /** Runs after the user drags an anchored range to another [start, end]. */
   onRangeMoved?: (overlayId: string, before: [number, number], after: [number, number]) => void;
@@ -81,6 +85,24 @@ function getIndicatorPane(instance: IndicatorInstance): string {
   return isOscillatorIndicator(instance.name) ? instance.paneId : CANDLE_PANE_ID;
 }
 
+/** Names an indicator's pane and draws its moving averages. Runs after every change to the indicator. */
+function syncPaneOverlay(chart: Chart, instance: IndicatorInstance, visible: boolean, symbol: string): void {
+  const pane = getIndicatorPane(instance);
+  const source = chart.getIndicatorByPaneId?.(pane, getIndicatorEngineName(instance)) as Indicator<Record<string, unknown>> | null | undefined;
+  if (!source) return;
+  const describe = getCustomIndicator(instance.name)?.describeValues;
+  const overlay = {
+    name: PANE_OVERLAY_NAME,
+    figures: averageFigures(instance.averages),
+    styles: { lines: (instance.averages ?? []).map(({ color }) => lineStyle(color, instance.opacity)) },
+    extendData: {
+      source, instance, visible, describe: describe && (row => describe(row, symbol, instance)),
+    } satisfies PaneOverlayData,
+  };
+  if (chart.getIndicatorByPaneId(pane, PANE_OVERLAY_NAME)) chart.overrideIndicator(overlay, pane);
+  else chart.createIndicator(overlay, true, { id: pane });
+}
+
 function removeIndicatorInstances(chart: Chart, instances: IndicatorInstance[]): void {
   const removed = new Set<string>();
   instances.forEach(instance => {
@@ -91,6 +113,7 @@ function removeIndicatorInstances(chart: Chart, instances: IndicatorInstance[]):
     const key = `${instance.paneId}:${engineName}`;
     if (removed.has(key)) return;
     removed.add(key);
+    if (isOscillatorIndicator(instance.name)) chart.removeIndicator(instance.paneId, PANE_OVERLAY_NAME);
     chart.removeIndicator(instance.paneId, engineName);
   });
 }
@@ -137,6 +160,7 @@ export function useIndicators(
     chartReady = true,
     symbol = '',
     dataReady = true,
+    firstBarTime,
     context,
     onRangeMoved,
   }: Partial<UseIndicatorsOptions> = {}
@@ -387,6 +411,7 @@ export function useIndicators(
       if (MERGEABLE_OVERLAYS.has(instance.name)) {
         syncMergedOverlay(chart, instance.name, next);
       } else {
+        if (isOscillatorIndicator(instance.name)) chart.removeIndicator(instance.paneId, PANE_OVERLAY_NAME);
         chart.removeIndicator(getIndicatorPane(instance), getIndicatorEngineName(instance));
       }
       if (isAnchoredIndicator(instance.name)) {
@@ -478,6 +503,7 @@ export function useIndicators(
   // for instances hydrated for the current chart, and keep snapshots out of persistence.
   const activeContext = chartReady && dataReady && hydratedKey === persistenceKey ? context : undefined;
   const snapshots = useIndicatorFeeds(instances, activeContext);
+  const series = useIndicatorSeries(instances, activeContext, timeframe, firstBarTime);
   const orderFlow = useOrderFlow(chartRef, instances, activeContext);
   useEffect(() => {
     const chart = chartRef.current;
@@ -494,19 +520,36 @@ export function useIndicators(
           levels: selectedLevels(instance, snapshot?.levels) ?? [],
           heatmap: snapshot?.heatmap,
         } }),
+        ...(definition.compatibility.seriesFeed && { extendData: {
+          color: instance.color, opacity: instance.opacity, settings: instance.settings,
+          points: visible ? series?.[instance.name]?.points : undefined,
+          intervalMs: TIMEFRAME_SECONDS[timeframe] * 1000,
+        } }),
         ...(definition.compatibility.orderFlow && { extendData: {
           color: instance.color, opacity: instance.opacity, settings: instance.settings,
           book: visible ? orderFlow?.book : undefined,
         } }),
       }, getIndicatorPane(instance));
     }
-  }, [activeContext, chartRef, instances, orderFlow?.book, snapshots]);
+  }, [activeContext, chartRef, instances, orderFlow?.book, series, snapshots, timeframe]);
+
+  // Declared after the effect above, so averages read the indicator's latest data.
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || instances !== instancesRef.current) return;
+    for (const instance of instances) {
+      if (!isOscillatorIndicator(instance.name)) continue;
+      const visible = instance.visible && supportsIndicator(getCustomIndicator(instance.name), activeContext);
+      syncPaneOverlay(chart, instance, visible, symbol);
+    }
+  }, [activeContext, chartRef, instances, series, symbol, timeframe]);
 
   useProjectionMargin(chartRef, instances, timeframe);
 
   return {
     instances,
     snapshots,
+    series,
     orderFlow,
     levelsFor: (instance: IndicatorInstance) => selectedLevels(instance, snapshots?.[instance.name]?.levels),
     addIndicator,
