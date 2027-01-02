@@ -3,6 +3,7 @@ import type { CustomIndicatorDefinition } from './indicatorDefinition';
 import { ANCHORED_VOLUME_PROFILE_INDICATOR } from './indicators/anchoredVolumeProfile';
 import { ANCHORED_VWAP_INDICATOR } from './indicators/anchoredVWAP';
 import { ATR_INDICATOR } from './indicators/atr';
+import { RSI_INDICATOR } from './indicators/rsi';
 import { VPVR_INDICATOR } from './indicators/vpvr';
 import { DAY_SEPARATOR_INDICATOR } from './indicators/daySeparators';
 import { fairValueGap } from './indicators/fairValueGap';
@@ -72,5 +73,6 @@ export function getIndicatorEngineName({ name, id }: { name: string; id: string 
 
 export function registerCustomIndicators(): void {
   definitions.forEach(({ template }) => registerIndicator(template));
+  registerIndicator(RSI_INDICATOR);
   registerIndicator(DAY_SEPARATOR_INDICATOR);
 }
