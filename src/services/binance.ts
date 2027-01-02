@@ -1,4 +1,4 @@
-import type { Candle, MarketSymbol, Timeframe } from '../types';
+import { TIMEFRAME_SECONDS, type Candle, type MarketSymbol, type Timeframe } from '../types';
 import type { MarketDataConnection, MarketDataSource } from './marketData';
 
 const SOURCE_ID = 'binance';
@@ -9,6 +9,9 @@ export const BINANCE_HISTORY_LIMITS = [100, 500, 1000, 1500, 5000, 10000];
 export function getDefaultBinanceHistoryLimit(timeframe: Timeframe): number {
   return timeframe === '1m' ? 10000 : 500;
 }
+
+/** About a week of minutes. */
+const MAX_MISSED_CANDLES = 10_000;
 
 interface BinanceExchangeInfo {
   symbols: Array<{
@@ -110,18 +113,28 @@ export const BinanceService: MarketDataSource & {
   },
 
   /**
-   * Starts polling for live candles using the REST API
+   * Starts polling for live candles using the REST API. After an outage or a
+   * suspended computer, it delivers the candles missed since the last poll first.
    * Returns an object with a close() method to stop polling
    */
   startLiveCandlePolling(symbol: string, interval: string = '1m', onCandle: (candle: Candle) => void): { close: () => void } {
     const controller = new AbortController();
+    const seconds = TIMEFRAME_SECONDS[interval as Timeframe];
+    let lastTime: number | undefined;
     let isPolling = false;
     const pollInterval = setInterval(async () => {
       if (isPolling) return;
       isPolling = true;
       try {
-        const candles = await this.fetchHistoricalKlines(symbol, interval, 2, controller.signal);
-        if (!controller.signal.aborted) candles.forEach(onCandle);
+        let candles = await this.fetchHistoricalKlines(symbol, interval, 2, controller.signal);
+        const latest = candles.at(-1);
+        if (latest && lastTime !== undefined && candles[0].time > lastTime + seconds) {
+          const missed = Math.min(MAX_MISSED_CANDLES, Math.ceil((latest.time - lastTime) / seconds) + 1);
+          candles = await this.fetchHistoricalKlines(symbol, interval, missed, controller.signal);
+        }
+        if (controller.signal.aborted) return;
+        candles.forEach(onCandle);
+        lastTime = candles.at(-1)?.time ?? lastTime;
       } catch (err) {
         if (!controller.signal.aborted) console.error('Failed to poll live candle', err);
       } finally {
