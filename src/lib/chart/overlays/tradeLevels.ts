@@ -1,4 +1,6 @@
 import type { OverlayCreateFiguresCallbackParams, OverlayFigure, OverlayTemplate } from 'klinecharts';
+import { CHART_FONT_FAMILY } from '../fonts';
+import { hexToRgba } from '../utils';
 import { highContrastLabelStyles } from './shared';
 
 /** Lines and markers the app draws for positions, orders and fills. */
@@ -24,19 +26,20 @@ export const positionLine: OverlayTemplate = {
             { x: bounding.width, y },
           ],
         },
-        styles: { style: 'dashed', color, dashedValue: [4, 4], size: 2 },
+        styles: { style: 'dashed', color: hexToRgba(color, 0.85), dashedValue: [8, 5], size: 2 },
       },
       {
         type: 'text',
-        attrs: {
-          x: 10,
-          y: y - 10,
-          text,
-          align: 'left',
-          baseline: 'bottom',
+        attrs: { x: 10, y, text, align: 'left', baseline: 'middle' },
+        // The opaque backing keeps the label legible over candles and hides the line behind it.
+        styles: {
+          ...highContrastLabelStyles(hexToRgba(color, 0.85), 11, 4),
+          family: CHART_FONT_FAMILY,
+          weight: '500',
+          paddingLeft: 8,
+          paddingRight: 8,
+          borderRadius: 9,
         },
-        // A dark backing keeps the label legible on bright green/red position colors.
-        styles: highContrastLabelStyles(color, 12, 5),
       },
     ];
   },

@@ -217,7 +217,6 @@ describe('custom overlay renderers', () => {
   });
 
   it.each([
-    ['positionLine', '#123456', 'Position: +10'],
     ['tpLine', '#4caf50', 'TP: 110'],
     ['slLine', '#f44336', 'SL: 90'],
   ])('renders %s as a full-width labelled level', (name, color, text) => {
@@ -226,9 +225,7 @@ describe('custom overlay renderers', () => {
     const figures = config.createPointFigures({
       coordinates: [point(0, 50)],
       bounding: { width: 640 },
-      overlay: name === 'positionLine'
-        ? { extendData: { color, text } }
-        : { extendData: text }
+      overlay: { extendData: text }
     });
     expect(figures).toHaveLength(2);
     expect(figures[0].attrs.coordinates).toEqual([{ x: 0, y: 50 }, { x: 640, y: 50 }]);
@@ -239,6 +236,24 @@ describe('custom overlay renderers', () => {
       backgroundColor: '#0f172a',
       borderColor: color,
       borderSize: 1,
+    });
+  });
+
+  it('draws the position as a dashed line with a label centered on it', () => {
+    const config = configFor('positionLine');
+    expect(config.createPointFigures({ coordinates: [] })).toEqual([]);
+    const [line, label] = config.createPointFigures({
+      coordinates: [point(0, 50)],
+      bounding: { width: 640 },
+      overlay: { extendData: { color: '#123456', text: 'Long 2 @ 100 · +10.00' } },
+    });
+    expect(line.attrs.coordinates).toEqual([{ x: 0, y: 50 }, { x: 640, y: 50 }]);
+    expect(line.styles).toMatchObject({ style: 'dashed', size: 2, color: 'rgba(18, 52, 86, 0.85)' });
+    expect(label.attrs).toMatchObject({ y: 50, baseline: 'middle', text: 'Long 2 @ 100 · +10.00' });
+    expect(label.styles).toMatchObject({
+      color: '#f8fafc',
+      backgroundColor: '#0f172a',
+      borderColor: 'rgba(18, 52, 86, 0.85)',
     });
   });
 

@@ -216,7 +216,7 @@ export function useTradeOverlays(
     if (!chart || !chartReady) return;
 
     if (!isLive && position !== 'flat' && entryPrice !== null) {
-      const positionText = `${position === 'long' ? '' : '-'} ${activePositionSize} @ ${entryPrice.toFixed(2)} | PnL: ${signed(unrealizedPnL)}`;
+      const positionText = `${position === 'long' ? 'Long' : 'Short'} ${activePositionSize} @ ${entryPrice.toFixed(2)} · ${signed(unrealizedPnL)}`;
       upsertOverlay(chart, {
         id: POSITION_LINE_ID,
         name: 'positionLine',
@@ -289,7 +289,7 @@ export function useTradeOverlays(
     openPositions.forEach((item, index) => {
       const averagePrice = item.averagePrice;
       if (!isPositiveFinite(averagePrice)) return;
-      const side = item.side === 'short' ? 'SHORT' : 'LONG';
+      const side = item.side === 'short' ? 'Short' : 'Long';
       const pnl = calculateLivePnL(item, currentPrice, contractMultiplier);
       chart.createOverlay({
         // Hedge-mode accounts can hold a long and a short of one symbol.
@@ -297,7 +297,7 @@ export function useTradeOverlays(
         name: 'positionLine',
         groupId: BROKER_GROUP_ID,
         extendData: {
-          text: `${side} ${item.quantity} @ ${formatPrice(averagePrice)} | PnL: ${formatPnL(pnl)}`,
+          text: `${side} ${item.quantity} @ ${formatPrice(averagePrice)} · ${formatPnL(pnl)}`,
           color: item.side === 'short' ? downColor : upColor,
           dashed: false,
         },

@@ -71,7 +71,7 @@ describe('useTradeOverlays', () => {
     expect(overlays.map(overlay => overlay.name)).toEqual(['positionLine', 'tpLine', 'slLine', 'tradeArrow']);
     expect(overlays[0]).toMatchObject({
       id: 'positionLine_overlay',
-      extendData: { text: ' 2 @ 100.00 | PnL: +12.50', color: '#2DC08E' },
+      extendData: { text: 'Long 2 @ 100.00 · +12.50', color: '#2DC08E' },
       points: [{ value: 100 }]
     });
     expect(overlays[1].extendData).toBe('TP: 120.00 (+40.00)');
@@ -230,7 +230,7 @@ describe('useTradeOverlays', () => {
       .filter(overlay => overlay.id === 'broker_position_TEST')
       .at(-1);
     expect(latestPositionOverlay()).toMatchObject({
-      extendData: { text: 'LONG 2 @ 100 | PnL: +200.00' },
+      extendData: { text: 'Long 2 @ 100 · +200.00' },
     });
 
     act(() => {
@@ -240,7 +240,7 @@ describe('useTradeOverlays', () => {
     });
 
     expect(latestPositionOverlay()).toMatchObject({
-      extendData: { text: 'LONG 2 @ 100 | PnL: -300.00' },
+      extendData: { text: 'Long 2 @ 100 · -300.00' },
     });
   });
 
@@ -267,7 +267,7 @@ describe('useTradeOverlays', () => {
       .map(([overlay]) => overlay)
       .find(overlay => overlay.id === 'broker_position_TEST'))
       .toMatchObject({
-        extendData: { text: 'SHORT 2 @ 100 | PnL: +40.00' },
+        extendData: { text: 'Short 2 @ 100 · +40.00' },
       });
   });
 
@@ -295,7 +295,7 @@ describe('useTradeOverlays', () => {
       .map(([overlay]) => overlay)
       .find(overlay => overlay.id === 'broker_position_TEST'))
       .toMatchObject({
-        extendData: { text: 'LONG 2 @ 100 | PnL: +100.00' },
+        extendData: { text: 'Long 2 @ 100 · +100.00' },
       });
   });
 
