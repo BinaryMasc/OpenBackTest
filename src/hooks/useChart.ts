@@ -6,6 +6,7 @@ import { getSymbolKey } from '../lib/symbols';
 import { registerCustomOverlays } from '../lib/chart/overlays';
 import { CANDLE_PANE_ID } from '../lib/chart/constants';
 import { CHART_FONT_FAMILY } from '../lib/chart/fonts';
+import { enableAxisTouch, enableTouchPan } from '../lib/chart/axisTouch';
 import { registerCustomIndicators } from '../lib/chart/customIndicators';
 import { registerFutureTimeAxis, unregisterFutureTimeAxis, X_AXIS_PANE_ID } from '../lib/chart/timeAxis';
 import { useChartStyleStore } from '../store/useChartStyleStore';
@@ -46,6 +47,7 @@ export function useChart({ containerId, symbol = '', series, timeframe, preserve
     let handleDblClick: ((e: MouseEvent) => void) | null = null;
     let saveViewState: (() => void) | null = null;
     let timeAxisName: string | null = null;
+    let disableTouch: Array<() => void> = [];
 
     if (chart) {
       chartRef.current = chart;
@@ -128,6 +130,7 @@ export function useChart({ containerId, symbol = '', series, timeframe, preserve
       };
 
       container.addEventListener('dblclick', handleDblClick);
+      disableTouch = [enableAxisTouch(container, chart), enableTouchPan(container, chart)];
 
       saveViewState = () => {
         const currentSymbol = symbolRef.current;
@@ -149,6 +152,7 @@ export function useChart({ containerId, symbol = '', series, timeframe, preserve
       chart.subscribeAction(ActionType.OnVisibleRangeChange, saveViewState);
     }
     return () => {
+      disableTouch.forEach(disable => disable());
       if (handleDblClick) container.removeEventListener('dblclick', handleDblClick);
       if (saveViewState && chart) {
         chart.unsubscribeAction(ActionType.OnZoom, saveViewState);
