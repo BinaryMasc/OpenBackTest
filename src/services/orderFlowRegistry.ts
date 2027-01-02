@@ -1,8 +1,8 @@
-import { binanceOrderFlow } from './binanceOrderFlow';
+import { binanceOrderFlow } from './providers/binanceOrderFlow';
 import type { MarketDataConnection } from './marketData';
 import type { OrderFlowInstrument, OrderFlowSource } from './orderFlow';
 import { OrderFlowBook } from './orderFlowBook';
-import { RITHMIC_SOURCE_ID, RITHMIC_SOURCE_NAME } from './rithmic';
+import { RITHMIC_SOURCE_ID, RITHMIC_SOURCE_NAME } from './providers/rithmic';
 
 /** Streams trades through the chart's authenticated connection. */
 const rithmicOrderFlow: OrderFlowSource = {

@@ -1,5 +1,5 @@
 import { DEFAULT_RITHMIC_GATEWAY_ADDRESS, type RithmicCredentials } from './rithmic';
-import { clearCredentials, loadCredentials, saveCredentials } from './credentialStorage';
+import { clearCredentials, loadCredentials, saveCredentials } from '../credentialStorage';
 
 const RECORD_ID = 'current';
 

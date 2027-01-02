@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { DEFAULT_RITHMIC_GATEWAY_ADDRESS, type RithmicCredentials } from '../services/rithmic';
+import { DEFAULT_RITHMIC_GATEWAY_ADDRESS, type RithmicCredentials } from '../services/providers/rithmic';
 
 interface RithmicConnectionDialogProps {
   isOpen: boolean;

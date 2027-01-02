@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { BinanceService } from '../../src/services/binance';
-import { useBacktestStore } from '../../src/store/useBacktestStore';
-import type { Candle } from '../../src/types';
+import { BinanceService } from '../../../src/services/providers/binance';
+import { useBacktestStore } from '../../../src/store/useBacktestStore';
+import type { Candle } from '../../../src/types';
 
 const START = Date.UTC(2027, 0, 1, 12);
 let online = true;

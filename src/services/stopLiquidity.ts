@@ -1,6 +1,6 @@
 import type { IndicatorLevel, LevelSnapshot } from './indicatorLevels';
 import { loadLiquidationHeatmap } from './liquidationHeatmap';
-import { indexPrice } from './okx';
+import { indexPrice } from './providers/okx';
 
 const MILLION = 1_000_000;
 export const DEFAULT_STOP_THRESHOLD_MILLIONS = 10;

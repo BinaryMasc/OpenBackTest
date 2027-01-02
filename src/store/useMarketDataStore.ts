@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { Candle, MarketSymbol, Timeframe } from '../types';
-import { BINANCE_HISTORY_LIMITS, BinanceService, getDefaultBinanceHistoryLimit } from '../services/binance';
+import { BINANCE_HISTORY_LIMITS, BinanceService, getDefaultBinanceHistoryLimit } from '../services/providers/binance';
 import type {
   MarketDataConnection,
   MarketDataConnectionOptions,

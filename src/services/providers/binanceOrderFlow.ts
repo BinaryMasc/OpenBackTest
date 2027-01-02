@@ -1,5 +1,5 @@
 import { BinanceService } from './binance';
-import type { OrderFlowSource, Trade } from './orderFlow';
+import type { OrderFlowSource, Trade } from '../orderFlow';
 
 const PAGE = 1000;
 /** Each page costs 20 of the 2,400 request weight Binance allows per minute. */

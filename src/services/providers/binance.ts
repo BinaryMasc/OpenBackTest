@@ -1,5 +1,5 @@
-import { TIMEFRAME_SECONDS, type Candle, type MarketSymbol, type Timeframe } from '../types';
-import type { MarketDataConnection, MarketDataSource } from './marketData';
+import { TIMEFRAME_SECONDS, type Candle, type MarketSymbol, type Timeframe } from '../../types';
+import type { MarketDataConnection, MarketDataSource } from '../marketData';
 import { fetchCoinNames, getContractName, type NamedContract } from './binanceNames';
 
 const SOURCE_ID = 'binance';

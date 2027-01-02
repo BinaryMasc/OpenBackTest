@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OrderFlowSink, OrderFlowSource, Trade } from '../../src/services/orderFlow';
 import { OrderFlowBook } from '../../src/services/orderFlowBook';
-import { binanceOrderFlow } from '../../src/services/binanceOrderFlow';
+import { binanceOrderFlow } from '../../src/services/providers/binanceOrderFlow';
 import { findOrderFlowSource, registerOrderFlowSource, subscribeOrderFlow } from '../../src/services/orderFlowRegistry';
 import type { MarketDataConnection } from '../../src/services/marketData';
 

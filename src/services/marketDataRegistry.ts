@@ -1,5 +1,5 @@
-import { BinanceService } from './binance';
-import { RithmicService } from './rithmic';
+import { BinanceService } from './providers/binance';
+import { RithmicService } from './providers/rithmic';
 import type { MarketDataSource } from './marketData';
 
 const MARKET_DATA_SOURCES: Record<string, MarketDataSource> = {

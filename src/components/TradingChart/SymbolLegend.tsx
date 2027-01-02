@@ -4,7 +4,7 @@ import { useBacktestStore } from '../../store/useBacktestStore';
 import { useMarketDataStore } from '../../store/useMarketDataStore';
 import { useTradeStore } from '../../store/useTradeStore';
 import { useChartStyleStore } from '../../store/useChartStyleStore';
-import { BINANCE_HISTORY_LIMITS, BinanceService, getDefaultBinanceHistoryLimit } from '../../services/binance';
+import { BINANCE_HISTORY_LIMITS, BinanceService, getDefaultBinanceHistoryLimit } from '../../services/providers/binance';
 import { TIMEFRAMES } from '../../types';
 import { SymbolPicker } from './SymbolPicker';
 

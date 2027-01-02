@@ -17,7 +17,7 @@ vi.mock('../../src/store/useMarketDataStore', () => ({ useMarketDataStore: marke
 vi.mock('../../src/components/PlaybackBar', () => ({ PlaybackBar: () => null }));
 vi.mock('../../src/components/TradingPanel', () => ({ TradingPanel: () => null }));
 vi.mock('../../src/components/ActualAccountPanel', () => ({ ActualAccountPanel: () => null }));
-vi.mock('../../src/services/rithmicCredentialStorage', () => ({
+vi.mock('../../src/services/providers/rithmicCredentialStorage', () => ({
   clearStoredRithmicCredentials: vi.fn(),
   loadStoredRithmicCredentials: loadStoredCredentials,
   saveRithmicCredentials: vi.fn()

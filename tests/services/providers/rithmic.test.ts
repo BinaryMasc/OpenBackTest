@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RithmicService } from '../../src/services/rithmic';
+import { RithmicService } from '../../../src/services/providers/rithmic';
 
 class FakeWebSocket {
   static readonly OPEN = 1;

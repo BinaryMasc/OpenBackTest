@@ -3,8 +3,8 @@ import { Activity, ChevronDown, Loader, StepForward, Upload, Zap } from 'lucide-
 import { useBacktestStore } from '../../store/useBacktestStore';
 import { useMarketDataStore } from '../../store/useMarketDataStore';
 import { useTradeStore } from '../../store/useTradeStore';
-import { RITHMIC_SOURCE_ID } from '../../services/rithmic';
-import { BinanceService } from '../../services/binance';
+import { RITHMIC_SOURCE_ID } from '../../services/providers/rithmic';
+import { BinanceService } from '../../services/providers/binance';
 import { parseCandleCsv } from '../../utils/csv';
 import { SidebarSection } from './SidebarSection';
 

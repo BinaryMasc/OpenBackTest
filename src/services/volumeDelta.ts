@@ -1,5 +1,5 @@
 import type { Candle, Timeframe } from '../types';
-import { BinanceService } from './binance';
+import { BinanceService } from './providers/binance';
 import type { SeriesFeed, SeriesPoint } from './indicatorSeries';
 
 /** Five full Binance pages. Older bars are drawn without wicks. */

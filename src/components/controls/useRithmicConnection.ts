@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useMarketDataStore } from '../../store/useMarketDataStore';
-import { DEFAULT_RITHMIC_GATEWAY_ADDRESS, RITHMIC_SOURCE_ID, type RithmicCredentials } from '../../services/rithmic';
+import { DEFAULT_RITHMIC_GATEWAY_ADDRESS, RITHMIC_SOURCE_ID, type RithmicCredentials } from '../../services/providers/rithmic';
 import {
   clearStoredRithmicCredentials,
   loadStoredRithmicCredentials,
   saveRithmicCredentials,
-} from '../../services/rithmicCredentialStorage';
+} from '../../services/providers/rithmicCredentialStorage';
 
 /** Dialog state and actions for connecting with Rithmic credentials. */
 export function useRithmicConnection() {

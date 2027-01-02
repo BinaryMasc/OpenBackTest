@@ -1,7 +1,7 @@
 import type { ExecutionConnection } from './execution';
 import { BINANCE_EXECUTION_ID, BinanceExecution } from './exchanges/binanceExecution';
 import { BITGET_EXECUTION_ID, BitgetExecution } from './exchanges/bitgetExecution';
-import { RITHMIC_SOURCE_ID, RITHMIC_SOURCE_NAME } from './rithmic';
+import { RITHMIC_SOURCE_ID, RITHMIC_SOURCE_NAME } from './providers/rithmic';
 
 export interface ExecutionConnectOptions {
   credentials: Record<string, string>;

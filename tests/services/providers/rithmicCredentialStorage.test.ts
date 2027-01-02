@@ -4,7 +4,7 @@ import {
   clearStoredRithmicCredentials,
   loadStoredRithmicCredentials,
   saveRithmicCredentials
-} from '../../src/services/rithmicCredentialStorage';
+} from '../../../src/services/providers/rithmicCredentialStorage';
 
 interface StoredValue {
   id: string;

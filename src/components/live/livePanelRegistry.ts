@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react';
 import type { ExecutionAccountState } from '../../services/execution';
-import { RITHMIC_SOURCE_ID } from '../../services/rithmic';
+import { RITHMIC_SOURCE_ID } from '../../services/providers/rithmic';
 import { RithmicConnection } from './RithmicConnection';
 
 export interface LivePanelBodyProps {

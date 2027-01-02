@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { useMarketDataStore } from '../../src/store/useMarketDataStore';
+import { useMarketDataStore } from '../../../src/store/useMarketDataStore';
 
 const contract = (baseAsset: string, underlyingType = 'COIN') => ({
   symbol: `${baseAsset}USDT`, baseAsset, underlyingType, status: 'TRADING', contractType: 'PERPETUAL',

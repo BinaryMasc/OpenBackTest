@@ -23,7 +23,7 @@ import { ContextMenu } from './ContextMenu';
 import { useTradeStore } from '../../store/useTradeStore';
 import { useExecutionStore } from '../../store/useExecutionStore';
 import { useMarketDataStore } from '../../store/useMarketDataStore';
-import { BinanceService } from '../../services/binance';
+import { BinanceService } from '../../services/providers/binance';
 import { useContextMenu } from '../../hooks/useContextMenu';
 import { CandleStyleEditor } from './CandleStyleEditor';
 import { useChartStyleStore } from '../../store/useChartStyleStore';
